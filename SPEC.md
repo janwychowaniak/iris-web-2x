@@ -31,7 +31,7 @@ vetoed; `W` decisions for the owner; `P` gaps in the order, for the consumer; `C
 consumer's points in a query. Round 01 is the order with `reply-01`, round 02 `query-02` with
 `reply-02`, round 03 `query-03` with `reply-03`, round 04 `query-04` with `reply-04`, round 05
 `query-05` with `reply-05`, round 06 `query-06` with `reply-06`, round 07 `query-07` and the
-owner's go.
+owner's go, round 08 `reply-08`, which ends step 1.
 
 | ID | Decision | Status | Round |
 |---|---|---|---|
@@ -67,6 +67,7 @@ owner's go.
 | C9 | After the ready line, a check or a `VACUUM` that fails is logged, the thread goes on, and the table is tried again at a later check; a counter lower than the one remembered, after a statistics reset, has its table vacuumed at that check (§4.6, I12, I13) | agreed | 06 |
 | C10 | After a start that ends `not ready` because a vacuum failed, the checks go on, the next one takes that table again, and the ready line comes once all four tables are vacuumed and all eight indexes valid; an index that failed waits for the next start (§4.6) | agreed | 06 |
 | O12 | The owner's go on this file for the implementation | given (owner) | 07 |
+| Z18 | The tests as step 1 left them (§9.3, §9.4): A2 and A12 hold on 2.4.29-3 too and are `[same]`; A2, A3 and A13 judge the rows the table lists, A3 also pages of ten; the summary changes on the server are made in the database; a worker takes a task through IrisCheck, each start with the broker up and its queue empty; I2 leaves the way backs to I3 and I6; I8 ends the build's connection with the app; I10 and I11 read the visibility map after an `ANALYZE`, every table with pages | open | 08 |
 
 ## 3. What IRIS 2.4.29 does
 
@@ -93,6 +94,10 @@ shape the design.
   `sanitizeHTML` (`filterXSS`); the tags as an array, which DataTables joins with commas; the days
   open, from the app's `date.today()`; the tasks' share. It sorts text lowercased and compared
   by UTF-16 code unit, an empty value first.
+- **2.4.29 does not search Tasks.** DataTables gives the column the type `html`, whose search
+  formatter keeps strings only, and the share is a number, so it never reaches the row's searched
+  text; the order's "2.4.29 searches the share as text" does not happen, and A12 holds on both
+  images.
 - **DataTables 1.10.16 with server-side processing.** A request carries `draw`, `start`,
   `length`, the order and each column's search; an answer older than the last `draw` is
   dropped. The smart search splits at spaces, keeps a phrase in double quotes as one word, and
@@ -426,15 +431,19 @@ The stack of `check-ui.py` (the stock database and nginx, browser profiles kept 
 `--old` set to `2.4.29-3` in CI. Cases come from IRIS's API, with titles in and outside ASCII, the
 tags `alpha`, `beta` and `beta2`, tasks of every status (one case with one task of four done,
 one whose tasks are all canceled), cases without a classification, and some cases closed; a
-second user sees only some cases; the database gets what the API cannot make: a case without an
-owner and a second access row of one user for one case. A first profile uses `--old` before the
-swap and after the way back.
+second user sees only some cases; the database gets what the API cannot make: open dates over
+five days, a case without an owner and a second access row of one user for one case. A change of
+a summary on the server is made in the database, since IRIS's own update through the API is
+announced over the collaboration socket, which reloads an editor without a check. A first profile
+uses `--old` before the swap and after the way back. The expected orders and sets of cases come
+from the database, and the checks of numbers and orders judge the rows the table lists, so that a
+check fails for its own rule.
 
 | # | | Check |
 |---|---|---|
 | A1 | new | The Overview asks the server for one page: 25 rows out of more than 25 cases, and the page sizes 10, 25, 50 and 100 |
-| A2 | new | The information line's numbers equal the cases the user may see and those that match a search or a filter |
-| A3 | new | The newest case comes first; each sortable header sorts by its key both ways, ties by case number descending; Tags does not sort; shift-click sorts by one column |
+| A2 | same | The numbers the information line shows equal the rows the table lists, with and without a search or a filter, and its total stays that of the rows listed without them |
+| A3 | new | The newest case comes first; each sortable column sorts the cases listed by its key both ways, ties by case number descending; pages of ten under an order full of ties neither overlap nor skip a case; Tags does not sort; shift-click sorts by one column |
 | A4 | same | The search finds words in different columns, hidden ones included, a phrase in quotes, and `ÉTÉ` finds `été`; `.`, `(`, `%`, `_`, `\` and `'` in the search box read literally |
 | A5 | new | A filter reads its text literally and folded, `.`, `(`, `%`, `_`, `\` and `'` included; Tags matches a whole tag (`Beta` finds `alpha, beta`, not `beta2`); Tasks has no field; filters and search apply together |
 | A6 | new | Six characters typed at once send one request; no SearchBuilder |
@@ -443,7 +452,7 @@ swap and after the way back.
 | A9 | same | The second user sees exactly their cases; the case without an owner is absent; the case with two access rows shows once; the switch shows all cases |
 | A10 | new | With `user_case_effective_access` locked by the test once the page has loaded, Refresh shows the error in the table after 30 seconds; once the lock is gone, Refresh shows the rows |
 | A11 | same | `GET /overview/filter` answers as on `--old`, for the same database |
-| A12 | new | Tasks is not searched: `0.25`, which 2.4.29 finds through the share of a case with one task of four done, finds nothing |
+| A12 | same | Tasks is not searched: `0.25`, the share of a case with one task of four done, finds nothing, on 2.4.29 too (§3) |
 | A13 | new | Empty and missing values come first in ascending order and last in descending, ties among them by case number descending, on Classification (cases without one) and on Tasks (cases without tasks, and one whose tasks all have other statuses) |
 | A14 | new | With the app stopped, Refresh shows nginx's 502 in the table as `HTTP 502 Bad Gateway`, as text; with nginx stopped, `no answer from the server`; with both running again, Refresh shows the rows |
 | A15 | new | A page click, a page size and a sort send `counts=false` and keep the numbers; a search, a filter, the switch and Refresh count again; after a counting draw that fails (the app stopped) and after one that a newer draw overtakes, the next page click and the next sort count (W1, C8) |
@@ -465,21 +474,23 @@ second insert then fails every time.
 
 The stock database, the app and the worker of an image started together with a broker, the
 worker waiting for the app as the upstream compose makes it; the stock 2.4.29 is the base the
-Dockerfile names.
+Dockerfile names. A worker takes a task when IrisCheck's manual hook, called on a case, ends in
+IRIS's task results as a success: every image here has IrisCheck, and the stock 2.4.29 has no
+renderer. Each start finds the broker up and no task left queued by an earlier start.
 
 | # | | Check |
 |---|---|---|
 | I1 | new | Swapped in under a database the stock 2.4.29 has used, the app's log names the eight indexes it builds, the four tables it vacuums and the ready line, and all eight indexes are valid |
-| I2 | same | On every start of this table the app answers and the worker takes a task (the renderer's manual hook) |
-| I3 | same | Back on the stock 2.4.29, it starts and runs |
+| I2 | same | On each start of the image, and of the earlier images before the swap, the app answers and the worker takes a task; the way backs are I3's and I6's |
+| I3 | same | Back on the stock 2.4.29, it starts, answers, and its worker takes a task |
 | I4 | new | After that way back the eight indexes are still there, valid |
 | I5 | new | I1 under a database `--old` has used |
 | I6 | same | I3 with `--old` |
 | I7 | new | A build kept waiting past 180 seconds by a transaction that holds an old snapshot: the app answers meanwhile and gunicorn keeps its worker, the worker takes a task, the Overview answers, and the ready line comes only once the transaction ends |
-| I8 | new | The app stopped while a build waits leaves an index invalid; the next start logs it, builds it again, and all eight are valid |
+| I8 | new | The app stopped while a build waits, with the build's database connection, which outlives its client while it waits, leaves an index invalid; the next start logs it, builds it again, and all eight are valid |
 | I9 | new | A start with every index present builds none, vacuums the four tables and logs the ready line |
-| I10 | new | At the ready line, `relallvisible` equals `relpages` in `pg_class` for each of the four tables |
-| I11 | new | Rows added by SQL past the mark of §4.6 in each of the four tables are followed, without a restart and within 120 seconds, by a run the log names for each, after which `relallvisible` equals `relpages` again |
+| I10 | new | At the ready line, after an `ANALYZE`, which writes the marked pages into `pg_class` and marks none, `relallvisible` equals `relpages` for each of the four tables, none without pages |
+| I11 | new | Rows added by SQL past the mark of §4.6 in each of the four tables are followed, without a restart and within 120 seconds, by a run the log names for each, after which, read as in I10, `relallvisible` equals `relpages` again |
 | I12 | new | A later run that the test makes wait on a lock and then cancels (`pg_cancel_backend`) is logged as an ERROR, and a later check vacuums the table, which the log names; the same once the test ends the thread's connection (`pg_terminate_backend`) (C9) |
 | I13 | new | After `pg_stat_reset()` the next check vacuums the four tables, and the log gives the reason (C9) |
 | I14 | new | A start whose vacuum the test cancels the same way ends with the WARNING `not ready`; a later check vacuums the table and logs the ready line, without a restart (C10) |
