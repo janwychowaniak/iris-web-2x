@@ -29,7 +29,8 @@ keep their keys and values but for the version, the revision and the creation ti
 IDs: `O` the owner's decisions in the order; `Z` the maintainer's assumptions, held unless
 vetoed; `W` decisions for the owner; `P` gaps in the order, for the consumer; `C` the
 consumer's points in a query. Round 01 is the order with `reply-01`, round 02 `query-02` with
-`reply-02`, round 03 `query-03` with `reply-03`, round 04 `query-04` with `reply-04`.
+`reply-02`, round 03 `query-03` with `reply-03`, round 04 `query-04` with `reply-04`, round 05
+`query-05` with `reply-05`.
 
 | ID | Decision | Status | Round |
 |---|---|---|---|
@@ -60,7 +61,9 @@ consumer's points in a query. Round 01 is the order with `reply-01`, round 02 `q
 | C7 | K13 runs the database as §9.5 does: the stock image with its settings, 1 GiB, no swap | agreed | 02 |
 | O10 | After its rows are inserted, the reference database is analyzed and never vacuumed, and neither scale test vacuums it; the database of 100,000 cases likewise. This adds to the order's §5 | agreed (owner) | 04 |
 | O11 | The image keeps the visibility map of the tables its queries answer from: on a database no one has vacuumed, the order's §5 holds from the ready line on, and while the image runs it vacuums those tables again on its own, so that §5 goes on holding as they grow. This adds to the order's §8.1; a `VACUUM` is not a change of the database in the sense of O3 | agreed (owner) | 04 |
-| Z17 | O11 by the thread of the index build: `cases`, `user_case_effective_access`, `case_tags` and `case_tasks` vacuumed at each start before the ready line, and again once 1,000 rows plus a twentieth of a table's rows have changed since its last run, checked every 60 seconds; throttled as autovacuum is; each run logged; the added file `indexes.py` becomes `maintenance.py` (§4.6, §8) | open | 04 |
+| Z17 | O11 by the thread of the index build: `cases`, `user_case_effective_access`, `case_tags` and `case_tasks` vacuumed at each start before the ready line, and again once 1,000 rows plus a twentieth of a table's rows have changed since its last run, checked every 60 seconds; throttled as autovacuum is; each run logged; the added file `indexes.py` becomes `maintenance.py` (§4.6, §8) | agreed | 05 |
+| C8 | The page sends `counts=false` only while it holds numbers that an answer counted for the current switch, search and filters; a counting draw that fails or is overtaken leaves the next draw to count (§4.7, A15) | agreed | 05 |
+| C9 | After the ready line, a check or a `VACUUM` that fails is logged, the thread goes on, and the table is tried again at a later check; a counter lower than the one remembered, after a statistics reset, has its table vacuumed at that check (§4.6, I12, I13) | open | 05 |
 
 ## 3. What IRIS 2.4.29 does
 
@@ -272,6 +275,13 @@ answer from: `cases`, `user_case_effective_access`, `case_tags` and `case_tasks`
   owns all four.
 - On a quiet database, once a run has ended, `relallvisible` equals `relpages` in `pg_class` for
   each table it vacuumed.
+- After the ready line, a check or a `VACUUM` that fails logs an ERROR naming the table and the
+  cause, and the thread goes on: a table whose run failed keeps its mark passed, so a later check
+  tries it again. An error the thread does not expect is logged with its traceback, and the
+  thread goes on checking; nothing ends it quietly (C9).
+- A counter lower than the one the thread remembers means the statistics were reset, as
+  `pg_stat_reset()` does: the thread vacuums that table at that check, logging the reason, and
+  remembers the counters as the run leaves them (C9).
 - A thread that loses its connection opens a new one at its next check, and does the work of a
   start again.
 
@@ -286,6 +296,8 @@ The app's log, in IRIS's format, as the lines of the defaults of `2.4.29-3`:
 … :: INFO :: maintenance :: … :: iris-web-2x: ready: 8 of 8 indexes, 3 built at this start; 4 of 4 tables vacuumed; in 310.5 s
 … :: INFO :: maintenance :: … :: iris-web-2x: vacuuming case_tags: 120000 rows changed since its last run
 … :: INFO :: maintenance :: … :: iris-web-2x: case_tags vacuumed in 2.1 s
+… :: ERROR :: maintenance :: … :: iris-web-2x: vacuuming case_tasks failed (…); a later check tries again
+… :: INFO :: maintenance :: … :: iris-web-2x: vacuuming cases: its counters fell back (statistics reset)
 ```
 
 A build or a vacuum that fails logs an ERROR naming the index or the table and the cause, and
@@ -316,11 +328,14 @@ The order's §5 holds from the line `iris-web-2x: ready:` on.
   text, never as HTML. A request the page drops for a newer one shows nothing (C3).
 - Refresh and the switch draw the first page again, with the search, the filters and the order
   kept; Refresh notifies as in 2.4.29.
-- The page keeps its two numbers while the switch, the search and the filters stay as they are,
-  and sends a draw that changes only the page, its size or the order with `counts=false` (W1);
-  Refresh, the switch, a search and a filter count again. As in 2.4.29, the numbers hold until
-  then: a case another user creates or closes meanwhile shows in the rows but not in the
-  numbers, so the last page may be a row short or long.
+- The page holds the two numbers of the last answer it showed that carried them, with the
+  switch, the search and the filters they were counted for. It sends `counts=false` only while
+  those equal the current switch, search and filters (W1, C8), and fills the information line
+  from what it holds; Refresh drops what it holds. So a page click or a sort goes without the
+  counts, while a draw after a change of the switch, the search or a filter counts, and so does
+  the next draw after a counting draw that failed or that a newer draw overtook. As in 2.4.29,
+  the numbers hold until then: a case another user creates or closes meanwhile shows in the
+  rows but not in the numbers, so the last page may be a row short or long.
 
 ## 5. Part B — a new tag added twice at once (Z11)
 
@@ -424,7 +439,7 @@ swap and after the way back.
 | A12 | new | Tasks is not searched: `0.25`, which 2.4.29 finds through the share of a case with one task of four done, finds nothing |
 | A13 | new | Empty and missing values come first in ascending order and last in descending, ties among them by case number descending, on Classification (cases without one) and on Tasks (cases without tasks, and one whose tasks all have other statuses) |
 | A14 | new | With the app stopped, Refresh shows nginx's 502 in the table as `HTTP 502 Bad Gateway`, as text; with nginx stopped, `no answer from the server`; with both running again, Refresh shows the rows |
-| A15 | new | A page click, a page size and a sort send `counts=false` and keep the numbers; a search, a filter, the switch and Refresh count again (W1) |
+| A15 | new | A page click, a page size and a sort send `counts=false` and keep the numbers; a search, a filter, the switch and Refresh count again; after a counting draw that fails (the app stopped) and after one that a newer draw overtakes, the next page click and the next sort count (W1, C8) |
 | E1 | new | With a description holding text outside ASCII and mixed line endings, a sync without a change posts nothing and logs no update |
 | E2 | new | A change on the server with no local change replaces the editor's text without a conflict |
 | E3 | new | A local change and a change on the server: the message, the local text in the clipboard, then the server's description, `Changes saved`, and the next sync posts nothing |
@@ -458,6 +473,8 @@ Dockerfile names.
 | I9 | new | A start with every index present builds none, vacuums the four tables and logs the ready line |
 | I10 | new | At the ready line, `relallvisible` equals `relpages` in `pg_class` for each of the four tables |
 | I11 | new | Rows added by SQL past the mark of §4.6 in each of the four tables are followed, without a restart and within 120 seconds, by a run the log names for each, after which `relallvisible` equals `relpages` again |
+| I12 | new | A later run that the test makes wait on a lock and then cancels (`pg_cancel_backend`) is logged as an ERROR, and a later check vacuums the table, which the log names; the same once the test ends the thread's connection (`pg_terminate_backend`) (C9) |
+| I13 | new | After `pg_stat_reset()` the next check vacuums the four tables, and the log gives the reason (C9) |
 
 ### 9.5 `check-scale.py` and `.github/workflows/scale.yml` (P1)
 
