@@ -1,0 +1,43 @@
+name: scale
+# The scale test of the Overview paged by the server (scripts/check-scale.py): started by hand,
+# never on a push. Its two databases take about 9 GB of disk.
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: "Build the image of this commit and run the test on it"
+        type: boolean
+        default: true
+      control:
+        description: "Run the test on 2.4.29-3 as --control, where R1 and R6 must fail"
+        type: boolean
+        default: true
+permissions: { contents: read }
+
+jobs:
+  scale:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+      CONTROL: ghcr.io/janwychowaniak/iris-web-2x@sha256:763a267182a6cd466e9b355aefdd4022d6bacec19fb3133a7dbe87e6e7d846ca
+      ON_IMAGE: ${{ inputs.image }}
+      ON_CONTROL: ${{ inputs.control }}
+    steps:
+      - uses: actions/checkout@v5
+      # The runner's toolchains this job does not use make room for the databases and the images.
+      - name: Room on the disk
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Classic build
+        if: inputs.image
+        run: scripts/build.sh "$IMAGE:$(cat VERSION)"
+      - name: The scale test
+        run: |
+          args=()
+          if [ "$ON_IMAGE" = true ]; then args+=("$IMAGE:$(cat VERSION)"); fi
+          if [ "$ON_CONTROL" = true ]; then args+=(--control "$CONTROL"); fi
+          if [ ${#args[@]} -eq 0 ]; then echo "::error::neither the image nor the control chosen"; exit 1; fi
+          python3 -I scripts/check-scale.py "${args[@]}"
