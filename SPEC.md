@@ -29,7 +29,7 @@ keep their keys and values but for the version, the revision and the creation ti
 IDs: `O` the owner's decisions in the order; `Z` the maintainer's assumptions, held unless
 vetoed; `W` decisions for the owner; `P` gaps in the order, for the consumer; `C` the
 consumer's points in a query. Round 01 is the order with `reply-01`, round 02 `query-02` with
-`reply-02`.
+`reply-02`, round 03 `query-03` with `reply-03`.
 
 | ID | Decision | Status | Round |
 |---|---|---|---|
@@ -40,7 +40,7 @@ consumer's points in a query. Round 01 is the order with `reply-01`, round 02 `q
 | Z4 | The searched texts as §4.4 details them | agreed | 02 |
 | Z5 | Empty and missing values first in ascending order for every key, Tasks included; the default order shown on Title; one column at a time (§4.3) | agreed | 02 |
 | Z6 | The search box and the filter fields send their request 400 ms after the last change (§4.7) | agreed | 02 |
-| Z7 | The queries of §4.5, each stopped at 30 seconds; the error shown in the table (§4.5, §4.7) | agreed | 02 |
+| Z7 | The queries of §4.5, those of one request stopped together at 30 seconds (C3); the error shown in the table (§4.5, §4.7) | agreed | 02 |
 | Z8 | The eight indexes of §4.6; the scale test confirms each, and a change comes back in a round | agreed | 02 |
 | Z9 | The build at start of §4.6: in the app's gunicorn worker alone, in the background, under an advisory lock, concurrently; the log lines of §4.6 | agreed | 02 |
 | Z10 | The quick view fetches its case when it opens; a row carries only what the table renders (§4.1, §4.7) | agreed | 02 |
@@ -53,8 +53,8 @@ consumer's points in a query. Round 01 is the order with `reply-01`, round 02 `q
 | P1 | The memory of the order's §5.6 is the rise itself: the peak after the requests less the level at the first answer when the requests set the peak, else the highest sampled level less it, said so; K13 takes the same (§9.5) | agreed | 02 |
 | C1 | For a request of the Overview, the page's time is the median of the client's times less `count;dur`; the counts' time the median of `count;dur`; the client's time alone for the order's §5.4 and §5.5 (§9.5) | agreed | 02 |
 | W1 | Whether the page keeps its two numbers across draws that change only the page, its size or the order (the consumer's C2); until the owner says otherwise, Z1 stands | open | 02 |
-| C3 | A draw runs at most three queries, which share one budget of 30 seconds; an answer that is not IRIS's envelope shows its status, and every message shows as text (§4.5, §4.7, A14) | open | 02 |
-| C4 | The app is the process gunicorn runs (`'gunicorn' in sys.modules`), whatever `IRIS_WORKER` holds (§4.6) | open | 02 |
+| C3 | A draw runs at most three queries, which share one budget of 30 seconds, and none starts with less than a millisecond of it left; an answer that is not IRIS's envelope shows its status, and every message shows as text (§4.5, §4.7, A14) | agreed | 03 |
+| C4 | The app is the process gunicorn runs (`'gunicorn' in sys.modules`), whatever `IRIS_WORKER` holds (§4.6) | agreed | 03 |
 | C5 | Z11 read as the order's §6.1 means it: requests on different objects; `save_case_tags`, which clears a case's links and appends them again, is another race, out of this release | agreed | 02 |
 | C6 | The checks of literal special characters, of Tasks left out of the search, and of empty values in a sort (A4, A5, A12, A13) | agreed | 02 |
 | C7 | K13 runs the database as §9.5 does: the stock image with its settings, 1 GiB, no swap | agreed | 02 |
@@ -205,10 +205,13 @@ without a close date. The quick view's route follows the same rule, whatever the
   one query each: the cases that match, and, while a search or a filter is set, the cases the
   user may see. The quick view runs one query. No query carries more case ids than a page.
 - The queries of one request share one budget of 30 seconds: each runs under
-  `SET LOCAL statement_timeout` set to what is left of it, so no query runs longer than 30
-  seconds and a request ends well within nginx's 90 (C3). A request stopped there answers 503
-  with the message `The request ran longer than 30 seconds and was stopped.`; the connection
-  goes back to the pool clean, and the next request runs as usual.
+  `SET LOCAL statement_timeout` set to the whole milliseconds left of it, so no query runs
+  longer than 30 seconds and a request ends well within nginx's 90 (C3). With less than a
+  millisecond left no query starts, since PostgreSQL 12 reads a `statement_timeout` of 0 as no
+  limit, rounds one under a millisecond to 0 and refuses a negative one. A request stopped
+  either way answers 503 with the message
+  `The request ran longer than 30 seconds and was stopped.`; the connection goes back to the
+  pool clean, and the next request runs as usual.
 - The days open use the app's `date.today()`, passed to the query.
 
 ### 4.6 The indexes (Z8, Z9)
@@ -515,7 +518,8 @@ DFIR-IRIS 2.4.29 (ghcr.io/dfir-iris/iriswebapp_app@sha256:d7d23026bdde5932780758
 - a note's editor, shown or hidden as the user last left it and remembered in the browser,
   with the default set by IW2X_NOTE_EDITOR;
 - the Overview paged by the server: one page of cases at a time, sorted, searched, filtered
-  and counted on indexes the image creates at start (iw2x_*), each query stopped at 30 seconds;
+  and counted on indexes the image creates at start (iw2x_*), each request stopped at
+  30 seconds;
 - requests that create the same new tag at the same time all succeed;
 - the summary editor tells its own unchanged text from a change for any text, and after a
   conflict shows the description from the server;
