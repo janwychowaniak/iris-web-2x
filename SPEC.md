@@ -30,7 +30,8 @@ IDs: `O` the owner's decisions in the order; `Z` the maintainer's assumptions, h
 vetoed; `W` decisions for the owner; `P` gaps in the order, for the consumer; `C` the
 consumer's points in a query. Round 01 is the order with `reply-01`, round 02 `query-02` with
 `reply-02`, round 03 `query-03` with `reply-03`, round 04 `query-04` with `reply-04`, round 05
-`query-05` with `reply-05`, round 06 `query-06` with `reply-06`.
+`query-05` with `reply-05`, round 06 `query-06` with `reply-06`, round 07 `query-07` and the
+owner's go.
 
 | ID | Decision | Status | Round |
 |---|---|---|---|
@@ -65,6 +66,7 @@ consumer's points in a query. Round 01 is the order with `reply-01`, round 02 `q
 | C8 | The page sends `counts=false` only while it holds numbers that an answer counted for the current switch, search and filters; a counting draw that fails or is overtaken leaves the next draw to count (§4.7, A15) | agreed | 05 |
 | C9 | After the ready line, a check or a `VACUUM` that fails is logged, the thread goes on, and the table is tried again at a later check; a counter lower than the one remembered, after a statistics reset, has its table vacuumed at that check (§4.6, I12, I13) | agreed | 06 |
 | C10 | After a start that ends `not ready` because a vacuum failed, the checks go on, the next one takes that table again, and the ready line comes once all four tables are vacuumed and all eight indexes valid; an index that failed waits for the next start (§4.6) | agreed | 06 |
+| O12 | The owner's go on this file for the implementation | given (owner) | 07 |
 
 ## 3. What IRIS 2.4.29 does
 
