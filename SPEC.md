@@ -1,0 +1,489 @@
+# iris-web-2x — specification of `v2.4.29-4`
+
+This is the implementation specification of `v2.4.29-4`, agreed in rounds between the
+owner, the consumer and the maintainer; the rounds themselves are kept outside the
+repository. It is temporary: after the release, what lasts moves into `README.md` and
+`CHANGELOG.md`, and this file is removed. The specifications of the earlier releases stay
+readable as `git show 5a8af53:SPEC.md` (`v2.4.29-1`), `git show 260485d:SPEC.md`
+(`v2.4.29-2`) and `git show 1cc1693:SPEC.md` (`v2.4.29-3`).
+
+## 1. The release
+
+`2.4.29-4` is `2.4.29-3` (same stock base, same changes) plus:
+
+- **A.** the Overview's table asks the server for one page of cases at a time, and the
+  server sorts, searches, filters and counts them, on indexes the image creates at start
+  (§4);
+- **B.** requests that create the same new tag at the same time all succeed, on every path
+  that creates tags (§5);
+- **C.** the summary editor tells its own unchanged text from a change for any text, and
+  after a conflict it shows the description from the server (§6).
+
+The image swaps in under a database of `2.4.29-3` or of the stock 2.4.29, and back, without a
+migration; a browser that has used `2.4.29-3` gets the new pages without clearing anything
+(§7). No comment under `scripts/` names a `SPEC.md` (§10). Nothing else changes; the labels
+keep their keys and values but for the version, the revision and the creation time.
+
+## 2. Decisions
+
+IDs: `O` the owner's decisions in the order; `Z` the maintainer's assumptions, held unless
+vetoed; `W` decisions for the owner; `P` gaps in the order, for the consumer. Round 01 is the
+order with `reply-01`.
+
+| ID | Decision | Status | Round |
+|---|---|---|---|
+| O1–O9 | As in the order's §3: A, B and C and nothing else, with the comments that name the removed `SPEC.md` tidied; the order's §4–§8 are the requirements, the mechanism the maintainer's; the database changes only by indexes, none unique, created by the image idempotently outside Alembic, named `iw2x_…`, listed in the README with the SQL that removes them; `GET /overview/filter` keeps its behaviour and the Overview stops using it; the indexes the Overview's queries need, the one on `user_case_effective_access` also serving the check of one case, and no index or `IN` list of other routes; added files recorded as patched ones are; version `2.4.29-4`, tag `v2.4.29-4`, the README's release procedure; nothing public without the owner's word, implementation only after the owner's go on this file; the scale test a script and a CI job started by hand | agreed | 01 |
+| Z1 | One request per draw returns a page and its counts; a `Server-Timing` header gives the time of each part (§4.1) | open | 01 |
+| Z2 | The routes, their parameters, answers and errors of §4.1 | open | 01 |
+| Z3 | Letters fold by PostgreSQL's `lower()` under the database's ctype; text keys compare by code point of the folded text, as 2.4.29's DataTables compares them (§4.3) | open | 01 |
+| Z4 | The searched texts as §4.4 details them | open | 01 |
+| Z5 | Empty and missing values first in ascending order for every key, Tasks included; the default order shown on Title; one column at a time (§4.3) | open | 01 |
+| Z6 | The search box and the filter fields send their request 400 ms after the last change (§4.7) | open | 01 |
+| Z7 | The queries of §4.5, each stopped at 30 seconds; the error shown in the table (§4.5, §4.7) | open | 01 |
+| Z8 | The eight indexes of §4.6; the scale test confirms each, and a change comes back in a round | open | 01 |
+| Z9 | The build at start of §4.6: in the app's gunicorn worker alone, in the background, under an advisory lock, concurrently; the log lines of §4.6 | open | 01 |
+| Z10 | The quick view fetches its case when it opens; a row carries only what the table renders (§4.1, §4.7) | open | 01 |
+| Z11 | B through `Tags.save()` and `add_db_tag`; two requests that change the tags of one case at once stay out of B (§5) | open | 01 |
+| Z12 | C by the text the editor last loaded or saved; a save announced over the collaboration socket reloads without a check, as in 2.4.29 (§6) | open | 01 |
+| Z13 | The versioned script URLs of §7 | open | 01 |
+| Z14 | Seven patches and three added files, as §8 lists them | open | 01 |
+| Z15 | The tests of §9: `check-ui.py` kept with T7 replaced; `check-app.py`, `check-start.py` and `check-scale.py`, the first two with a control on `2.4.29-3` | open | 01 |
+| Z16 | Documentation as §10; steps as §11; the tag message of §12 | open | 01 |
+| P1 | The measure of memory in §5.6 of the order (§9.5) | open | 01 |
+
+## 3. What IRIS 2.4.29 does
+
+In the sources of IRIS 2.4.29 (`dfir-iris/iris-web` tag `v2.4.29`, commit `340ce040`, under
+`source/`), whose files equal the base image's. The order's reading (§2) holds; these findings
+shape the design.
+
+- **The Overview's data.** `get_overview_db` dumps each case with `CaseDetailsSchema`, which
+  includes every relationship of `Cases`, `note_directories` among them (a backref of
+  `NoteDirectory`). DataTables is 1.10.16 (`datatables.min.js`, which the default layout loads).
+- **The schema's indexes**, from the models and the migrations: `cases` has its primary key
+  alone; `user_case_effective_access` its primary key `id` alone, since the model's
+  `UniqueConstraint('case_id', 'user_id')` is a bare expression in the class body, which
+  SQLAlchemy never applies; `case_tags` its primary key `(case_id, tag_id)`, a unique constraint
+  on the same pair and an index on `tag_id`; `case_tasks.task_case_id` and
+  `note_directory.case_id` none; `tags.tag_title` is unique.
+- **What DataTables searches and sorts** is what the renderers of `overview.js` return: the
+  outcome as the enum's name (`true_positive_with_impact`); the title, or `#` and the case number
+  when `isWhiteSpace` (`/^\s+$/`) holds, so not for an empty name; the severity, the customer, the
+  classification and the owner by name; the state composed with the review status (`Open `,
+  `Open  - Reviewed`, `Closed - Not reviewed`); the customer, the state and the owner through
+  `sanitizeHTML` (`filterXSS`); the tags as an array, which DataTables joins with commas; the days
+  open, from the app's `date.today()`; the tasks' share. It sorts text lowercased and compared
+  by UTF-16 code unit, an empty value first.
+- **DataTables 1.10.16 with server-side processing.** A request carries `draw`, `start`,
+  `length`, the order and each column's search; an answer older than the last `draw` is
+  dropped. The smart search splits at spaces, keeps a phrase in double quotes as one word, and
+  removes the first `"` of each word. The search box's `searchDelay` is then 400 ms, applied as
+  a throttle that sends the first keystroke at once. Shift-click sorts by several columns
+  (`orderMulti`), and an error in an answer calls `alert()` (`errMode`).
+- **The start.** `app/views.py` registers the blueprints, then runs post-init, in the app and in
+  the worker alike. gunicorn 20.1.0 imports the app in its one eventlet worker, whose
+  `eventlet.monkey_patch()` also makes psycopg2 cooperative, and stops a worker that boots for
+  more than 180 seconds. The stock nginx passes an error answer of the app through (no
+  `proxy_intercept_errors`) and gives up on the app after 90 seconds (`proxy_read_timeout`).
+- **Tags.** `add_db_tag` looks the title up, calls `Tags.save()`, which looks it up again and
+  inserts, and returns its own object rather than the one `save()` returns.
+- **The summary editor.** Ace's `auto` newline mode joins the lines with the first line ending it
+  finds, so a text with mixed line endings does not come back byte for byte either; the
+  collaboration socket's `save` calls `sync_editor(true)`, which reloads without a check. The
+  Save button, Ctrl-S and a pause of 10 seconds after a key call `sync_editor` with the check.
+
+## 4. Part A — the Overview paged by the server
+
+### 4.1 The routes (Z1, Z2, Z10)
+
+Two routes of the image, under IRIS's API authentication, as `/overview/filter`.
+
+`GET /overview/cases` answers one page and its counts:
+
+| Parameter | Value | Default |
+|---|---|---|
+| `show_closed` | `true` for all cases, anything else for the open ones | open ones |
+| `start` | the offset of the page's first row | `0` |
+| `length` | `10`, `25`, `50` or `100` | `25` |
+| `order` | the identifier of a column (§4.3) but `tags` | `case_id` |
+| `dir` | `asc` or `desc` | `desc` |
+| `search` | the search box's text (§4.4) | none |
+| `filter_<identifier>` | a column filter's text (§4.4), for every column but `tasks` | none |
+| `draw` | a number, echoed | `0` |
+
+The answer is IRIS's envelope, whose `data` is what DataTables reads: `draw`,
+`recordsFiltered` (the cases that match), `recordsTotal` (the cases the user may see under the
+switch, counted apart only while a search or a filter is set) and `data`, the page's rows. A
+row has the fields the table renders, in the shape 2.4.29 gives them: `case_id`, `name`,
+`status_name`, `severity`, `client`, `classification`, `state`, `review_status`, `tags` (by tag
+id), `case_open_since_days`, `open_date`, `tasks_status` and `owner`. `tasks_status` is `null`
+for a case without tasks, and counts its open and done tasks otherwise, both 0 when every task
+has another status. The header `Server-Timing: page;dur=…, count;dur=…` gives the milliseconds
+of the page and of the counts.
+
+`GET /overview/cases/<case_id>` answers the quick view's data for one case (§4.7): the title,
+the UUID, the owner, the opening user, the open and close dates, the tags, the state's
+description, the time of the last update, the severity, the outcome, the customer, the
+classification's expanded name, the SOC ID, the number of related alerts, the tasks, the review
+status, the reviewer and the description.
+
+Errors come in IRIS's envelope: 400 for a value the table above does not allow, a filter of an
+unknown column or of `tasks` included; 404 for a case the user may not see, as for one that does
+not exist; 503 for a query stopped at 30 seconds (§4.5). Other parameters, such as `cid`, are
+ignored.
+
+### 4.2 Which cases
+
+A user sees the cases that have an owner and at least one access row of the user whose level
+is not `deny_all`, each once, however many rows it has; with the switch off, only those
+without a close date. The quick view's route follows the same rule, whatever the switch.
+
+### 4.3 Sorting (Z3, Z5)
+
+| Identifier | Column | Sort key |
+|---|---|---|
+| `outcome` | Outcome | the outcome's name |
+| `case_id` | Case ID | the case number |
+| `severity` | Severity | the severity's name |
+| `title` | Title | the case number |
+| `customer` | Customer | the customer's name |
+| `classification` | Classification | the classification's name |
+| `state` | State | the state's text (§4.4) |
+| `tags` | Tags | not sortable |
+| `open_since` | Open since | the days open, the reverse of the open date |
+| `open_date` | Open date | the open date |
+| `tasks` | Tasks | the share of done tasks (status 4) among open (1 to 3) and done ones |
+| `owner` | Owner | the owner's name |
+
+- Text keys fold with PostgreSQL's `lower()` and compare by code point (`COLLATE "C"`). 2.4.29's
+  DataTables lowercases them too and compares UTF-16 code units, the same order for every
+  character up to U+FFFF. `lower()` follows the database's `LC_CTYPE`: the stock database's
+  `en_US.utf8` folds every letter, a database created with `C` folds ASCII letters alone. The
+  README says so.
+- Empty and missing values come first in ascending order and last in descending, for every
+  key; a case without tasks, or whose tasks all have other statuses, has no share. Ties go by
+  case number, descending, in both directions.
+- The default order is Title, descending, whose key is the case number, so the header shows it.
+  One column sorts at a time (`orderMulti` off).
+
+### 4.4 Search and filters (Z4)
+
+- **Words.** The search box's text splits as DataTables 1.10.16's smart search splits it (§3);
+  an empty word matches any case. A case matches when each word occurs, folded, in the
+  searched text of at least one of its columns, shown or hidden.
+- **Searched texts**, as the order's §4.6 gives them, read this way: the names as stored, not
+  passed through `filterXSS`, which changes only a name with `<` or `>`; the state's text keeps
+  the renderer's inner double space (`Open  - Reviewed`); Title reads `#` and the number only
+  for a name of one or more whitespace characters, as JavaScript's `\s` counts them, and an
+  empty or missing name reads as empty; the tags join by commas in the order of their ids,
+  which the table shows too; Open since and Open date read as empty for a case without an open
+  date, on which 2.4.29's route fails.
+- **Column filters.** A case matches when its column's searched text contains the text typed,
+  taken literally and folded; on Tags, when one of its tags equals it, folded. The filters and
+  the search all apply.
+- **Columns that cannot hold a word** are left out of its test: the outcome, the severity, the
+  customer, the classification, the state, the owner and the tags become lists of matching ids,
+  read from their own small tables, so that a case is tested on its own columns alone; a word
+  of anything but digits and dashes cannot occur in Case ID, Open since or Open date.
+
+### 4.5 The queries (Z7)
+
+- A page takes the ids of its cases from the indexes of §4.6 alone, with the user's access by
+  `EXISTS`; then its rows, its tags and its tasks for those ids, at most one page of them; then
+  the counts. No query carries more case ids than a page.
+- Each query of the two routes runs under `SET LOCAL statement_timeout = '30s'`. A query
+  stopped there answers 503 with the message
+  `The query ran longer than 30 seconds and was stopped.`; the connection goes back to the pool
+  clean, and the next request runs as usual.
+- The days open use the app's `date.today()`, passed to the query.
+
+### 4.6 The indexes (Z8, Z9)
+
+| Index | Definition | Serves |
+|---|---|---|
+| `iw2x_ucea_user_case` | `ON user_case_effective_access (user_id, case_id) INCLUDE (access_level)` | the Overview's access and the check of one case |
+| `iw2x_cases_open` | `ON cases (case_id) INCLUDE (owner_id, client_id, name, state_id, review_status_id, status_id, severity_id, classification_id, open_date) WHERE close_date IS NULL` | open cases: the default order, search, filters, the other sorts, the counts |
+| `iw2x_cases_all` | the same without `WHERE` | all cases, likewise |
+| `iw2x_cases_open_date` | `ON cases (open_date, case_id) INCLUDE (owner_id) WHERE close_date IS NULL` | open cases by open date, descending |
+| `iw2x_cases_open_date_r` | `ON cases (open_date, case_id DESC) INCLUDE (owner_id) WHERE close_date IS NULL` | open cases by open date, ascending, ties by case number descending |
+| `iw2x_cases_all_date`, `iw2x_cases_all_date_r` | the last two without `WHERE` | all cases by open date |
+| `iw2x_case_tasks_case` | `ON case_tasks (task_case_id) INCLUDE (task_status_id)` | the page's tasks and the sort by tasks |
+
+None is unique. The scale test (§9.5) confirms each against the order's §5; a change of this
+table comes back in a round. Each goes with `DROP INDEX CONCURRENTLY IF EXISTS <name>;`, which
+the README lists.
+
+**The build at start.** After post-init, the app's gunicorn worker starts one background
+thread with a database connection of its own; the worker builds nothing. Under a PostgreSQL
+advisory lock, so that one process builds at a time (another that finds it taken logs so and
+leaves the build to the holder), the thread keeps every index of the table that is valid,
+drops one left invalid with `DROP INDEX CONCURRENTLY`, and builds each missing one with
+`CREATE INDEX CONCURRENTLY`, which blocks no read or write but waits for the transactions open
+when it starts. Meanwhile the Overview answers as it does without them. A build interrupted at
+any point leaves an index invalid or absent, and the next start completes it. An index is known
+by its name: a release that changes one gives it a new name.
+
+The app's log, in IRIS's format, as the lines of the defaults of `2.4.29-3`:
+
+```
+… :: INFO :: indexes :: … :: iris-web-2x: building index iw2x_ucea_user_case
+… :: INFO :: indexes :: … :: iris-web-2x: index iw2x_ucea_user_case built in 41.2 s
+… :: WARNING :: indexes :: … :: iris-web-2x: index iw2x_cases_all was left invalid by an interrupted build; building it again
+… :: INFO :: indexes :: … :: iris-web-2x: indexes ready: 8 of 8, 3 built at this start, in 95.0 s
+```
+
+A build that fails logs an ERROR naming the index and the cause, and the last line becomes a
+WARNING, `iris-web-2x: indexes not ready: 7 of 8; the next start tries again`. The order's §5
+holds from the line `indexes ready` on.
+
+### 4.7 The page (Z6, Z10)
+
+- `overview.js` turns DataTables' server-side processing on and builds the request of §4.1 from
+  DataTables' own; the page sizes are 10, 25, 50 and 100, with 25 by default. The columns, their
+  renderers, the column control, its stored choice and `IW2X_OVERVIEW_COLUMNS` stay those of
+  `2.4.29-3`.
+- The search box and each filter field send their request 400 ms after the last change, in
+  place of DataTables' throttle and IRIS's `keyup` handler; a field's text goes as typed,
+  without the regular expression `tableFiltering` makes of it. Tasks gets no field, through
+  `tableFiltering`'s own `exclude_columns`. The clear button, and hiding a column, clear a
+  filter at once. `datatablesUtils.js` stays stock.
+- SearchBuilder goes: `overview.html` loads none of its scripts and stylesheets, and the column
+  control sits alone in `#table_buttons`. Export, Copy and row selection stay absent.
+- Clicking a title opens the quick view, which fetches its case from the second route and shows
+  what 2.4.29 shows.
+- An error shows in the table's body as `The cases could not be loaded: <message>`, with the
+  information line empty, and never as an `alert()`; the next request runs as usual.
+- Refresh and the switch draw the first page again, with the search, the filters and the order
+  kept; Refresh notifies as in 2.4.29.
+
+## 5. Part B — a new tag added twice at once (Z11)
+
+- `Tags.save()` (`app/models/models.py`) looks the title up as it does; when the tag is absent
+  it inserts it with `INSERT … ON CONFLICT (tag_title) DO NOTHING`, commits, and returns the tag
+  the database holds, so the request that loses the race gets the winner's tag.
+- `add_db_tag` (`app/datamgmt/manage/manage_tags_db.py`) returns what `save()` returns.
+- Every path of the order's §2 B goes through these two. Everything else stays: titles unique
+  with their letter case, the tags field of alerts, IOCs, assets, events and tasks, `case_tags`.
+- Two requests that change the tags of one case at once still race on its rows of `case_tags`,
+  as in 2.4.29, whether the tag is new or not; B does not cover them.
+
+## 6. Part C — the summary editor (Z12)
+
+- The editor keeps the text it last loaded or saved, as Ace gives it back after setting it, and
+  a local change is a difference from that text. The server's CRC-32 is compared with the
+  server's alone (`#fetched_crc`), so `crc32.js` no longer decides anything and stays stock.
+- A sync with no local change posts nothing; if the description changed on the server, the
+  editor takes it without a conflict.
+- A local change and a change on the server: the message of 2.4.29, the local text copied to the
+  clipboard as 2.4.29 copies it, then the editor takes `case_description` and its CRC; the
+  description on the server stays as it is.
+- After either replacement the badge reads `Changes saved` and the last sync time is set, as
+  after a save.
+- A save announced over the collaboration socket reloads the editor without a check, as in
+  2.4.29, since the other editors received the saving editor's changes as they were typed; it
+  sets the kept text too, so the next sync posts nothing.
+
+## 7. The swap and the way back (Z13)
+
+- **The database.** The indexes are the only change (§4.6). An earlier image ignores them and
+  keeps them current with its writes; its pages do not call the new routes.
+- **The browser.** `overview.html` names `overview.js?v=2.4.29-4` and `case.html` names
+  `case.summary.js?v=2.4.29-4`; `case.notes.js` keeps `?v=2.4.29-3`, and `crc32.js` its stock
+  URL. A browser that used `2.4.29-3` loads the new scripts at once; after a way back, the
+  earlier pages name the earlier URLs, served from the browser's cache or that image. The
+  stored column choice applies on both.
+
+## 8. The files (Z14)
+
+| Patch | File, under `/iriswebapp` | sha256 before |
+|---|---|---|
+| `0013-overview-paging-template.patch` | `app/blueprints/overview/templates/overview.html` | after `0009` |
+| `0014-overview-paging-script.patch` | `app/static/assets/js/iris/overview.js` | after `0010` |
+| `0015-overview-paging-views.patch` | `app/views.py` | `7221ce4a2ca82ffc0f762596c710159575efce52fda4921f10a72efab33a0f36` |
+| `0016-tags-insert-model.patch` | `app/models/models.py` | `b513ab6d1d8e772a6ad3e68e4885d30f82022a9a95461cff2b1b69d4e369cde0` |
+| `0017-tags-insert-add-db-tag.patch` | `app/datamgmt/manage/manage_tags_db.py` | `768ebac59aeda95cc259b26428993452871a9e1a9fb5b7133d6aab7e624b5eee` |
+| `0018-summary-editor-template.patch` | `app/blueprints/case/templates/case.html` | `a7721f259e13a3c26c8805e12ca5dc28049f5337608f1b5ca34f9fdba6317da3` |
+| `0019-summary-editor-script.patch` | `app/static/assets/js/iris/case.summary.js` | `d64c32d90e6808d6c38312c27765bc92f96eb2ade9b23da6cf18ee3d8cc032a7` |
+
+`app/views.py` registers the routes of §4.1 and starts the build of §4.6 after post-init. The
+values are those of the tag's files; the build checks them on the base. Three files are added,
+under `app/iw2x/`: `__init__.py`, `overview.py` (the routes and their queries) and `indexes.py`
+(the table of §4.6 and the build). The repository keeps them in `added/`, at their paths under
+`/iriswebapp`, with their sha256 in `patches/added.sha256`; the build checks that the base has
+none of them, installs them mode `644`, owner `root:root`, and checks them. Seventeen files of
+IRIS change and three are added.
+
+## 9. Tests (Z15, P1)
+
+Each check prints `ok` or `FAIL`, tagged `[new]`, which holds only with the change, or
+`[same]`, which holds on both images. With `--control <image>` the image is both the image
+under test and the earlier one, and the run passes when every `[new]` check fails and every
+`[same]` check passes. CI pins `2.4.29-3` by its registry digest
+(`ghcr.io/janwychowaniak/iris-web-2x@sha256:763a267182a6cd466e9b355aefdd4022d6bacec19fb3133a7dbe87e6e7d846ca`).
+
+### 9.1 Without a browser
+
+`scripts/check-image.py` checks the three added files (none in the base; in the image with
+their mode, owner and sha256), allows them and the directory `app/iw2x` in its filesystem
+check, and extends the check of versioned script names to `case.summary.js`.
+
+### 9.2 `check-ui.py`
+
+It keeps its images, `--old` and `--control` on `2.4.29-2`. T7 drops SearchBuilder and counts
+the rows from the information line, which both images show; its other checks stay.
+
+### 9.3 `check-app.py <image> --old <image>`
+
+The stack of `check-ui.py` (the stock database and nginx, browser profiles kept on disk), with
+`--old` set to `2.4.29-3` in CI. Cases come from IRIS's API, with titles in and outside ASCII, the
+tags `alpha`, `beta` and `beta2`, tasks of every status and some cases closed; a second user sees
+only some cases; the database gets a case without an owner and a second access row of one user
+for one case. A first profile uses `--old` before the swap and after the way back.
+
+| # | | Check |
+|---|---|---|
+| A1 | new | The Overview asks the server for one page: 25 rows out of more than 25 cases, and the page sizes 10, 25, 50 and 100 |
+| A2 | new | The information line's numbers equal the cases the user may see and those that match a search or a filter |
+| A3 | new | The newest case comes first; each sortable header sorts by its key both ways, ties by case number descending; Tags does not sort; shift-click sorts by one column |
+| A4 | same | The search finds words in different columns, hidden ones included, a phrase in quotes, and `ÉTÉ` finds `été` |
+| A5 | new | A filter reads its text literally and folded; Tags matches a whole tag (`Beta` finds `alpha, beta`, not `beta2`); Tasks has no field; filters and search apply together |
+| A6 | new | Six characters typed at once send one request; no SearchBuilder |
+| A7 | same | The cells of the same cases render as on `--old`; the column control and its choice work |
+| A8 | new | The quick view fetches its case when it opens and shows the fields of 2.4.29; its route answers 404 for a case the user may not see |
+| A9 | same | The second user sees exactly their cases; the case without an owner is absent; the case with two access rows shows once; the switch shows all cases |
+| A10 | new | With `user_case_effective_access` locked by the test for 35 seconds once the page has loaded, the table shows the error after 30, and Refresh, once the lock is gone, shows the rows |
+| A11 | same | `GET /overview/filter` answers as on `--old`, for the same database |
+| C1 | new | With a description holding text outside ASCII and mixed line endings, a sync without a change posts nothing and logs no update |
+| C2 | new | A change on the server with no local change replaces the editor's text without a conflict |
+| C3 | new | A local change and a change on the server: the message, the local text in the clipboard, then the server's description, `Changes saved`, and the next sync posts nothing |
+| C4 | same | With ASCII text a sync without a change posts nothing, and typing then saving posts the text |
+| B1 | new | Two requests through `add_db_tag` (two case updates), made to interleave, both succeed; the database has one tag, which both cases link |
+| B2 | new | The same through `Tags.save()` (two cases created from one template) |
+| B3 | same | A new tag added alone links to its case, and stays in an IOC's tags field |
+| S1 | new | The first profile, which used `--old`, gets the new Overview and the new summary editor after the swap, with its cache and data kept |
+| S2 | same | After the way back it gets those of `--old` again, with its column choice |
+
+Two requests interleave because a session holds `LOCK TABLE tags IN SHARE MODE`, which lets
+them look the title up but not insert it, until `pg_locks` shows both waiting; on `2.4.29-3` the
+second insert then fails every time.
+
+### 9.4 `check-start.py <image> --old <image>`
+
+The stock database, the app and the worker of an image started together with a broker, the
+worker waiting for the app as the upstream compose makes it; the stock 2.4.29 is the base the
+Dockerfile names.
+
+| # | | Check |
+|---|---|---|
+| I1 | new | Swapped in under a database the stock 2.4.29 has used, the app's log names the eight indexes it builds and the ready line, and all eight are valid |
+| I2 | same | On every start of this table the app answers and the worker takes a task (the renderer's manual hook) |
+| I3 | same | Back on the stock 2.4.29, it starts and runs |
+| I4 | new | After that way back the eight indexes are still there, valid |
+| I5 | new | I1 under a database `--old` has used |
+| I6 | same | I3 with `--old` |
+| I7 | new | A build kept waiting past 180 seconds by a transaction that holds an old snapshot: the app answers meanwhile and gunicorn keeps its worker, the worker takes a task, the Overview answers, and the ready line comes only once the transaction ends |
+| I8 | new | The app stopped while a build waits leaves an index invalid; the next start logs it, builds it again, and all eight are valid |
+| I9 | new | A start with every index present builds none and logs the ready line |
+
+### 9.5 `check-scale.py` and `.github/workflows/scale.yml` (P1)
+
+Run by hand (`workflow_dispatch`, never on a push), and locally the same way:
+`check-scale.py <image> --control <image>` builds the databases once and runs on both images;
+either image may be left out.
+
+- It builds both databases of the order's §5 from nothing: the stock database image in a
+  container with 1 GiB of memory and no swap, its schema made by the image's post-init, then
+  the rows by `generate_series` in SQL, then `VACUUM ANALYZE`. Case n of N opens
+  ⌊(N − n) · 730 / N⌋ + 1 days before the build. No container has a network outside the run's
+  own during the run.
+- A client container on the app's network calls the app's port with the API keys of the six
+  users, times each request as the order's §5 does (three discarded runs, then the median of
+  20), and reads the `Server-Timing` header.
+- **Asserted** on the image: §5.1, with the counts apart; and §5.6, its memory measured as the
+  app container's cgroup `memory.peak` less its `memory.current` when the app first answers,
+  on an app container started for the requests of §5.1. Each query's case-id lists and rows
+  are checked in an untimed pass with `auto_explain`.
+- **Shown** on `--control`: on `2.4.29-3`, whose one request to `/overview/filter` stands for
+  the pages, §5.1 and §5.6 fail; a request is cut once it has failed, and the app container,
+  under a memory limit, is stopped.
+- **Recorded**: the times of §5.2 to §5.5; how long the indexes take to build on the reference
+  database; a start on it without the indexes; a start after an interrupted build; how long a
+  cheap request of another user waits during the slowest Overview request.
+- The last result goes into this file and, after the release, into the README.
+
+### 9.6 The checks of today
+
+Every check that CI runs on `main` at `fc2d801` runs again, on its images: the renderer's tests,
+the upstream lines, `check-image.py`, `check-iris.sh` with its control on `2.4.29-1`,
+`check-ui.py` with `--old` and its control on `2.4.29-2`, T7 replaced, and the archive round
+trip. CI adds §9.3 and §9.4 with their controls on `2.4.29-3`, the release runs §9.3 and §9.4
+before it publishes, and the `image` job's timeout grows to fit them.
+
+## 10. Documentation (Z16)
+
+- **README:** the list of what the image adds gains A, B and C ("seven things" becomes ten);
+  "Twelve files of IRIS change" becomes seventeen, three added, and the table gains their rows.
+  A section on A: the routes, the order, the search and the filters, the indexes with the SQL
+  that removes them, the start log's lines, the 30-second limit, the dependency on the
+  database's ctype, and the last result of the scale test; sections on B and C. The column
+  control no longer sits "under Add filter". The list of checks names the new tests and the
+  scale job; the examples name `2.4.29-4`.
+- **NOTICE:** "twelve files" becomes seventeen, and the added files are listed, all as this
+  repository's own change.
+- **Dockerfile:** the header comment names A, B and C; the build installs and checks the added
+  files; the `LABEL` description stays.
+- **CHANGELOG.md:** the entry of `2.4.29-4`, with placeholders for the date, the digest, the
+  image Id and the Python, the base digest, and the notes of §12.
+- **VERSION:** `2.4.29-4`.
+- **scripts/:** the three comments that name `2.4.29-3`'s `SPEC.md` name the README instead,
+  and no new comment names a `SPEC.md`. The renderer's own comment (`render.py`, "SPEC §5.4")
+  stays: the renderer is out of scope, and any change of its files makes a new renderer version.
+
+## 11. Steps (Z16)
+
+Each step ends with a `reply-NN.md`; the consumer verifies it and answers.
+
+1. After the go: `check-app.py` and `check-start.py`, run with `--control` on `2.4.29-3` before
+   anything of the change exists (every `[new]` check fails, every `[same]` check passes), and
+   `check-ui.py` with T7 replaced, run with `--control` on `2.4.29-2`.
+2. `check-scale.py` and `scale.yml`: both databases built, and the run with `--control` on
+   `2.4.29-3`, where §5.1 and §5.6 fail; with it, the planned queries and indexes timed in
+   PostgreSQL on the reference database, so that §4.6 meets the order's §5 before the code.
+3. The change: the patches, the added files, `VERSION`, the documentation, and the steps of §9
+   in `ci.yml` and `release.yml`; a local classic build, every CI script run locally on it,
+   `check-app.py` and `check-start.py` with `--old` and their controls, `check-ui.py` likewise,
+   and `check-scale.py` on the built image, whose result goes into §9.5. The consumer then
+   accepts the local build (K2–K7, K11–K14).
+4. On the owner's word: the push, CI green on GitHub on that commit, and a run of the scale
+   job; the tag message shown to the owner.
+5. The tag on the owner's word, the release, the owner's commit of the published values, the
+   consumer's acceptance of the published image and the archive (K1–K3, K5, K8–K10), and the
+   removal of this file.
+
+## 12. The tag message, to be (Z16)
+
+```
+iris-web-2x 2.4.29-4
+
+DFIR-IRIS 2.4.29 (ghcr.io/dfir-iris/iriswebapp_app@sha256:d7d23026bdde593278075821d3abc8649fe28d618d5784cc9875bd7a3d05699b) with:
+- the Celery worker's pool children drop the database session and connections inherited
+  from their parent: iris-backend 294ed4a1 and the tasks.py change of 9098c754;
+- the loggers that exist when IRIS's database migration configures logging at start stay
+  enabled, in the application and in the worker: among them Celery's, which log how each
+  task ended and the exception a signal handler raised;
+- IrisFacadeRenderer 0.2.0 built in: state by badge classes, ENVELOPE.md v1 only,
+  an unrecognised value shown as "?" without stopping the other tabs;
+- IrisWebHooks 1.0.9+jw.2 (fork) in place of 1.0.9;
+- the attribute tab buttons of IRIS's modals open their panes under its Bootstrap 4.6.2,
+  whatever the tab's name;
+- the Overview's columns, shown or hidden by each user and remembered in the browser, with
+  the defaults set by IW2X_OVERVIEW_COLUMNS;
+- a note's editor, shown or hidden as the user last left it and remembered in the browser,
+  with the default set by IW2X_NOTE_EDITOR;
+- the Overview paged by the server: one page of cases at a time, sorted, searched, filtered
+  and counted on indexes the image creates at start (iw2x_*), each query stopped at 30 seconds;
+- requests that create the same new tag at the same time all succeed;
+- the summary editor tells its own unchanged text from a change for any text, and after a
+  conflict shows the description from the server;
+- the image version in labels, in /usr/share/doc/iris-web-2x/VERSION and in the start log.
+```
