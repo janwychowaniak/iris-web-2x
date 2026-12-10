@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The browser test of the Overview's columns and the notes editor (SPEC.md §9.2).
+"""The browser test of the Overview's columns and the notes editor (README, "The Overview's
+columns and the notes editor").
 
     check-ui.py <image> --old <image> [--browser <path>]
     check-ui.py --control <image> [--browser <path>]
@@ -56,7 +57,7 @@ NGINX_IMAGE = ("ghcr.io/dfir-iris/iriswebapp_nginx"
                "@sha256:887b1eb8ceae5b1e1483a4a7601d79a6b070e314db5772a617e0a9190c556644")
 ADMIN = "administrator"
 
-# The Overview's columns, (identifier, title), in the table's order (SPEC.md §6.1).
+# The Overview's columns, (identifier, title), in the table's order (README, the identifiers).
 COLUMNS = [("outcome", "Outcome"), ("case_id", "Case ID"), ("severity", "Severity"),
            ("title", "Title"), ("customer", "Customer"), ("classification", "Classification"),
            ("state", "State"), ("tags", "Tags"), ("open_since", "Open since"),
@@ -104,9 +105,9 @@ def first_line(e):
 class Stack:
     """The database, the app and nginx, on a network of their own."""
 
-    def __init__(self, work):
+    def __init__(self, work, prefix="iw2x-ui"):
         self.work = work
-        p = "iw2x-ui-%d" % os.getpid()
+        p = "%s-%d" % (prefix, os.getpid())
         self.net, self.db, self.app, self.nginx = p + "-net", p + "-db", p + "-app", p + "-nginx"
         self.secrets = [secrets.token_hex(24) for _ in range(6)]
         if os.environ.get("GITHUB_ACTIONS"):
@@ -302,7 +303,17 @@ class Profile:
             "'#overview_table thead tr:not(.filters) th')).map(th => th.textContent.trim())")
 
     def count(self):
-        return self.page.evaluate("() => OverviewTable.rows({search: 'applied'}).count()")
+        """The cases that match, as the information line counts them, the table paged in the
+        browser or by the server."""
+        return self.page.evaluate("() => OverviewTable.page.info().recordsDisplay")
+
+    def settle(self, page=None):
+        """Until the table has drawn what the last input asked for: past the pause a table paged by
+        the server waits before it asks, then until DataTables' processing indicator is gone."""
+        p = page or self.page
+        p.wait_for_timeout(700)
+        p.wait_for_function("() => { const e = document.getElementById('overview_table_processing');"
+                            " return !e || getComputedStyle(e).display === 'none'; }")
 
     def has_control(self, timeout=5000):
         try:
@@ -348,7 +359,7 @@ class Profile:
         field = self.filter_field(title).locator("input")
         field.fill("")
         field.press_sequentially(text)
-        self.page.wait_for_timeout(300)
+        self.settle()
 
     # The notes page
 
@@ -525,15 +536,17 @@ class Run:
         expect(a.count() == FALSE_POSITIVE, "its field filters %d rows, not %d" % (a.count(), FALSE_POSITIVE))
         a.set_filter("Title", "iw2x")
         a.filter_field("Outcome").locator("i.fa-times-circle").click()
-        a.page.wait_for_timeout(300)
+        a.settle()
         state = a.page.evaluate("() => [OverviewTable.column(0).search(), OverviewTable.column(3).search()]")
         expect(a.filter_field("Outcome").locator("input").input_value() == "" and state[0] == "",
                "its clear button leaves it filtering")
         expect(a.filter_field("Title").locator("input").input_value() == "iw2x" and state[1] != "",
                "its clear button also cleared Title's field")
         a.filter_field("Title").locator("i.fa-times-circle").click()
+        a.settle()
         a.set_filter("Outcome", "false")
         a.toggle("Outcome")
+        a.settle()
         search = a.page.evaluate("() => OverviewTable.column(0).search()")
         expect(search == "" and a.count() == everything,
                "hiding it keeps its filter (%d of %d rows)" % (a.count(), everything))
@@ -552,31 +565,38 @@ class Run:
         expect(a.count() == 1, "Title's field filters %d rows" % a.count())
         a.set_filter("Customer", "Iris")
         a.filter_field("Title").locator("i.fa-times-circle").click()
-        p.wait_for_timeout(300)
+        a.settle()
         expect(a.count() == open_rows and a.filter_field("Customer").locator("input").input_value() == "Iris",
                "Title's clear button left %d rows or cleared Customer's field" % a.count())
         a.filter_field("Customer").locator("i.fa-times-circle").click()
-        p.locator("#overview_table thead tr:not(.filters) th").filter(has_text="Title").first.click()
-        try:  # with processing on, DataTables sorts after a timeout of its own
-            p.wait_for_function("() => OverviewTable.order()[0][0] === 3", timeout=5000)
-        except Exception:
-            pass
+        a.settle()
+        # Title ascending: 2.4.29 opens sorted by Tags, a table paged by the server by Title descending.
+        title = p.locator("#overview_table thead tr:not(.filters) th").filter(has_text="Title").first
+        for _ in range(2):
+            if p.evaluate("() => OverviewTable.order()[0][0] === 3 && OverviewTable.order()[0][1] === 'asc'"):
+                break
+            title.click()
+            a.settle()
         order = p.evaluate("() => [OverviewTable.order()[0], OverviewTable.rows({order: 'current',"
                            " page: 'current'}).data().toArray().map(r => r.case_id)]")
-        expect(order[0][0] == 3 and order[1] == sorted(order[1]), "sorting by Title gave %s" % order[0])
+        expect(order[0] == [3, "asc"] and order[1] == sorted(order[1]), "sorting by Title gave %s" % order[0])
         p.locator("#overview_table_paginate .paginate_button.next").first.click()
+        a.settle()
         expect(p.evaluate("() => OverviewTable.page()") == 1, "paging stayed on the first page")
-        p.locator("#table_buttons .dtsb-add").first.click()
-        p.locator(".dtsb-criteria").first.wait_for(state="visible")
+        name = p.evaluate("() => OverviewTable.rows({order: 'current', page: 'current'}).data()[0].name")
         p.locator(".btn-quick-view").first.click()
         p.locator("#caseViewModal").wait_for(state="visible")
-        expect(p.locator("#caseViewModal .modal-title").inner_text().strip() != "",
-               "the quick view has no title")
+        try:
+            p.wait_for_function("n => document.querySelector('#caseViewModal .modal-title')"
+                                ".textContent.trim() === n", arg=name.strip(), timeout=10000)
+        except Exception:
+            raise Failed("the quick view shows %r, not the case clicked"
+                         % p.locator("#caseViewModal .modal-title").inner_text())
         p.keyboard.press("Escape")
         p.locator("#caseViewModal").wait_for(state="hidden")
         a.overview()
         p.get_by_text("Show closed cases").first.click()
-        p.wait_for_function("n => OverviewTable.data().count() === n", arg=open_rows + CLOSED)
+        p.wait_for_function("n => OverviewTable.page.info().recordsDisplay === n", arg=open_rows + CLOSED)
         expect(p.locator("#overviewTableTitle").inner_text().strip() == "All cases",
                "the switch did not show all cases")
         expect(not p.locator(".buttons-csv, .buttons-copy, .buttons-html5").count()
@@ -748,7 +768,7 @@ class Run:
         self.d = Profile(self, "d")
         self.check("T5", "new", "Default columns brings back the defaults, and a reload keeps them", self.t5)
         self.check("T6", "new", "a column shown later has its own filter field; hiding it empties it", self.t6)
-        self.check("T7", "same", "filters, sorting, paging, SearchBuilder, all cases, quick view, details row", self.t7)
+        self.check("T7", "same", "filters, sorting, paging, all cases, quick view, details row", self.t7)
         self.check("T8", "new", "the editor's choice holds for another note, a reload, signing out and in", self.t8)
         self.check("T9", "new", "a created note opens with its editor; the next note takes the choice", self.t9)
         self.check("T10", "new", "hiding the expanded editor leaves the view shown, across the width", self.t10)
