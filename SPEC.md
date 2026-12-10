@@ -30,12 +30,12 @@ IDs: `O` the owner's decisions in the order; `Z` the maintainer's assumptions, h
 vetoed; `W` decisions for the owner; `P` gaps in the order, for the consumer; `C` the
 consumer's points in a query. Round 01 is the order with `reply-01`, round 02 `query-02` with
 `reply-02`, round 03 `query-03` with `reply-03`, round 04 `query-04` with `reply-04`, round 05
-`query-05` with `reply-05`.
+`query-05` with `reply-05`, round 06 `query-06` with `reply-06`.
 
 | ID | Decision | Status | Round |
 |---|---|---|---|
 | O1–O9 | As in the order's §3: A, B and C and nothing else, with the comments that name the removed `SPEC.md` tidied; the order's §4–§8 are the requirements, the mechanism the maintainer's; the database changes only by indexes, none unique, created by the image idempotently outside Alembic, named `iw2x_…`, listed in the README with the SQL that removes them; `GET /overview/filter` keeps its behaviour and the Overview stops using it; the indexes the Overview's queries need, the one on `user_case_effective_access` also serving the check of one case, and no index or `IN` list of other routes; added files recorded as patched ones are; version `2.4.29-4`, tag `v2.4.29-4`, the README's release procedure; nothing public without the owner's word, implementation only after the owner's go on this file; the scale test a script and a CI job started by hand | agreed | 01 |
-| Z1 | One request per draw returns a page and its counts; a `Server-Timing` header gives the time of each part (§4.1) | agreed | 02 |
+| Z1 | One request per draw returns a page and, unless the page asks for it alone (W1), its counts; a `Server-Timing` header gives the time of each part (§4.1) | agreed | 02 |
 | Z2 | The routes, their parameters, answers and errors of §4.1 | agreed | 02 |
 | Z3 | Letters fold by PostgreSQL's `lower()` under the database's ctype; text keys compare by code point of the folded text, as 2.4.29's DataTables compares them (§4.3) | agreed | 02 |
 | Z4 | The searched texts as §4.4 details them | agreed | 02 |
@@ -63,7 +63,8 @@ consumer's points in a query. Round 01 is the order with `reply-01`, round 02 `q
 | O11 | The image keeps the visibility map of the tables its queries answer from: on a database no one has vacuumed, the order's §5 holds from the ready line on, and while the image runs it vacuums those tables again on its own, so that §5 goes on holding as they grow. This adds to the order's §8.1; a `VACUUM` is not a change of the database in the sense of O3 | agreed (owner) | 04 |
 | Z17 | O11 by the thread of the index build: `cases`, `user_case_effective_access`, `case_tags` and `case_tasks` vacuumed at each start before the ready line, and again once 1,000 rows plus a twentieth of a table's rows have changed since its last run, checked every 60 seconds; throttled as autovacuum is; each run logged; the added file `indexes.py` becomes `maintenance.py` (§4.6, §8) | agreed | 05 |
 | C8 | The page sends `counts=false` only while it holds numbers that an answer counted for the current switch, search and filters; a counting draw that fails or is overtaken leaves the next draw to count (§4.7, A15) | agreed | 05 |
-| C9 | After the ready line, a check or a `VACUUM` that fails is logged, the thread goes on, and the table is tried again at a later check; a counter lower than the one remembered, after a statistics reset, has its table vacuumed at that check (§4.6, I12, I13) | open | 05 |
+| C9 | After the ready line, a check or a `VACUUM` that fails is logged, the thread goes on, and the table is tried again at a later check; a counter lower than the one remembered, after a statistics reset, has its table vacuumed at that check (§4.6, I12, I13) | agreed | 06 |
+| C10 | After a start that ends `not ready` because a vacuum failed, the checks go on, the next one takes that table again, and the ready line comes once all four tables are vacuumed and all eight indexes valid; an index that failed waits for the next start (§4.6) | agreed | 06 |
 
 ## 3. What IRIS 2.4.29 does
 
@@ -301,9 +302,13 @@ The app's log, in IRIS's format, as the lines of the defaults of `2.4.29-3`:
 ```
 
 A build or a vacuum that fails logs an ERROR naming the index or the table and the cause, and
-the ready line becomes a WARNING, such as
-`iris-web-2x: not ready: 7 of 8 indexes; 4 of 4 tables vacuumed; the next start tries again`.
-The order's §5 holds from the line `iris-web-2x: ready:` on.
+the ready line becomes a WARNING that names what is missing and when it is tried again, such as
+`iris-web-2x: not ready: 7 of 8 indexes; 4 of 4 tables vacuumed; the next start tries again` or
+`iris-web-2x: not ready: 8 of 8 indexes; 3 of 4 tables vacuumed; a later check tries again`.
+After a start that ends so, the checks go on: the next one takes a table whose vacuum failed
+again, and the line `iris-web-2x: ready:` comes at the check that vacuums the last of the four,
+provided all eight indexes are valid; an index that failed to build waits for the next start
+(C10). The order's §5 holds from the line `iris-web-2x: ready:` on.
 
 ### 4.7 The page (Z6, Z10)
 
@@ -475,6 +480,7 @@ Dockerfile names.
 | I11 | new | Rows added by SQL past the mark of §4.6 in each of the four tables are followed, without a restart and within 120 seconds, by a run the log names for each, after which `relallvisible` equals `relpages` again |
 | I12 | new | A later run that the test makes wait on a lock and then cancels (`pg_cancel_backend`) is logged as an ERROR, and a later check vacuums the table, which the log names; the same once the test ends the thread's connection (`pg_terminate_backend`) (C9) |
 | I13 | new | After `pg_stat_reset()` the next check vacuums the four tables, and the log gives the reason (C9) |
+| I14 | new | A start whose vacuum the test cancels the same way ends with the WARNING `not ready`; a later check vacuums the table and logs the ready line, without a restart (C10) |
 
 ### 9.5 `check-scale.py` and `.github/workflows/scale.yml` (P1)
 
@@ -553,7 +559,8 @@ Each step ends with a `reply-NN.md`; the consumer verifies it and answers.
    `check-ui.py` with T7 replaced, run with `--control` on `2.4.29-2`.
 2. `check-scale.py` and `scale.yml`: both databases built, and the run with `--control` on
    `2.4.29-3`, where §5.1 and §5.6 fail; with it, the planned queries and indexes timed in
-   PostgreSQL on the reference database, so that §4.6 meets the order's §5 before the code.
+   PostgreSQL on the reference database with the four tables of §4.6 vacuumed as the image will
+   leave them, so that §4.6 meets the order's §5 before the code.
 3. The change: the patches, the added files, `VERSION`, the documentation, and the steps of §9
    in `ci.yml` and `release.yml`; a local classic build, every CI script run locally on it,
    `check-app.py` and `check-start.py` with `--old` and their controls, `check-ui.py` likewise,
