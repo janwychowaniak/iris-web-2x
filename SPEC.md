@@ -12,8 +12,8 @@ readable as `git show 5a8af53:SPEC.md` (`v2.4.29-1`), `git show 260485d:SPEC.md`
 `2.4.29-4` is `2.4.29-3` (same stock base, same changes) plus:
 
 - **A.** the Overview's table asks the server for one page of cases at a time, and the
-  server sorts, searches, filters and counts them, on indexes the image creates at start
-  (§4);
+  server sorts, searches, filters and counts them, on indexes the image creates at start and
+  on tables it keeps vacuumed (§4);
 - **B.** requests that create the same new tag at the same time all succeed, on every path
   that creates tags (§5);
 - **C.** the summary editor tells its own unchanged text from a change for any text, and
@@ -29,7 +29,7 @@ keep their keys and values but for the version, the revision and the creation ti
 IDs: `O` the owner's decisions in the order; `Z` the maintainer's assumptions, held unless
 vetoed; `W` decisions for the owner; `P` gaps in the order, for the consumer; `C` the
 consumer's points in a query. Round 01 is the order with `reply-01`, round 02 `query-02` with
-`reply-02`, round 03 `query-03` with `reply-03`.
+`reply-02`, round 03 `query-03` with `reply-03`, round 04 `query-04` with `reply-04`.
 
 | ID | Decision | Status | Round |
 |---|---|---|---|
@@ -52,12 +52,15 @@ consumer's points in a query. Round 01 is the order with `reply-01`, round 02 `q
 | Z16 | Documentation as §10; steps as §11; the tag message of §12 | agreed | 02 |
 | P1 | The memory of the order's §5.6 is the rise itself: the peak after the requests less the level at the first answer when the requests set the peak, else the highest sampled level less it, said so; K13 takes the same (§9.5) | agreed | 02 |
 | C1 | For a request of the Overview, the page's time is the median of the client's times less `count;dur`; the counts' time the median of `count;dur`; the client's time alone for the order's §5.4 and §5.5 (§9.5) | agreed | 02 |
-| W1 | Whether the page keeps its two numbers across draws that change only the page, its size or the order (the consumer's C2); until the owner says otherwise, Z1 stands | open | 02 |
+| W1 | Yes: the page keeps its two numbers while the switch, the search and the filters stay as they are, and asks for the page alone (`counts=false`); Refresh, the switch, a search or a filter count again (§4.1, §4.7) | agreed (owner) | 04 |
 | C3 | A draw runs at most three queries, which share one budget of 30 seconds, and none starts with less than a millisecond of it left; an answer that is not IRIS's envelope shows its status, and every message shows as text (§4.5, §4.7, A14) | agreed | 03 |
 | C4 | The app is the process gunicorn runs (`'gunicorn' in sys.modules`), whatever `IRIS_WORKER` holds (§4.6) | agreed | 03 |
 | C5 | Z11 read as the order's §6.1 means it: requests on different objects; `save_case_tags`, which clears a case's links and appends them again, is another race, out of this release | agreed | 02 |
 | C6 | The checks of literal special characters, of Tasks left out of the search, and of empty values in a sort (A4, A5, A12, A13) | agreed | 02 |
 | C7 | K13 runs the database as §9.5 does: the stock image with its settings, 1 GiB, no swap | agreed | 02 |
+| O10 | After its rows are inserted, the reference database is analyzed and never vacuumed, and neither scale test vacuums it; the database of 100,000 cases likewise. This adds to the order's §5 | agreed (owner) | 04 |
+| O11 | The image keeps the visibility map of the tables its queries answer from: on a database no one has vacuumed, the order's §5 holds from the ready line on, and while the image runs it vacuums those tables again on its own, so that §5 goes on holding as they grow. This adds to the order's §8.1; a `VACUUM` is not a change of the database in the sense of O3 | agreed (owner) | 04 |
+| Z17 | O11 by the thread of the index build: `cases`, `user_case_effective_access`, `case_tags` and `case_tasks` vacuumed at each start before the ready line, and again once 1,000 rows plus a twentieth of a table's rows have changed since its last run, checked every 60 seconds; throttled as autovacuum is; each run logged; the added file `indexes.py` becomes `maintenance.py` (§4.6, §8) | open | 04 |
 
 ## 3. What IRIS 2.4.29 does
 
@@ -119,6 +122,7 @@ Two routes of the image, under IRIS's API authentication, as `/overview/filter`.
 | `dir` | `asc` or `desc` | `desc` |
 | `search` | the search box's text (§4.4) | none |
 | `filter_<identifier>` | a column filter's text (§4.4), for every column but `tasks` | none |
+| `counts` | `false` for the page alone (W1) | the counts too |
 | `draw` | a number, echoed | `0` |
 
 The answer is IRIS's envelope, whose `data` is what DataTables reads: `draw`,
@@ -129,7 +133,8 @@ row has the fields the table renders, in the shape 2.4.29 gives them: `case_id`,
 id), `case_open_since_days`, `open_date`, `tasks_status` and `owner`. `tasks_status` is `null`
 for a case without tasks, and counts its open and done tasks otherwise, both 0 when every task
 has another status. The header `Server-Timing: page;dur=…, count;dur=…` gives the milliseconds
-of the page and of the counts.
+of the page and of the counts. With `counts=false` the answer carries neither number, and
+`Server-Timing` the page alone.
 
 `GET /overview/cases/<case_id>` answers the quick view's data for one case (§4.7): the title,
 the UUID, the owner, the opening user, the open and close dates, the tags, the state's
@@ -214,7 +219,7 @@ without a close date. The quick view's route follows the same rule, whatever the
   pool clean, and the next request runs as usual.
 - The days open use the app's `date.today()`, passed to the query.
 
-### 4.6 The indexes (Z8, Z9)
+### 4.6 The indexes and the vacuum (Z8, Z9, Z17)
 
 | Index | Definition | Serves |
 |---|---|---|
@@ -243,18 +248,50 @@ Overview answers as it does without them. A build interrupted at any point leave
 invalid or absent, and the next start completes it. An index is known by its name: a release
 that changes one gives it a new name.
 
+**The vacuum (O11).** An index-only scan answers from the index alone only for the table's pages
+that the visibility map marks, which `VACUUM` alone marks, and PostgreSQL 12 does not vacuum a
+table for inserts alone. So the same thread vacuums the four tables the Overview's queries
+answer from: `cases`, `user_case_effective_access`, `case_tags` and `case_tasks`.
+
+- At each start, once the indexes are done, it vacuums all four, and only then logs the ready
+  line. The first `VACUUM` of a table no one has vacuumed reads all of it, its TOAST table
+  included; a later one skips the pages already marked.
+- Then it checks every 60 seconds, and vacuums a table again once the rows inserted, updated or
+  deleted in it since its last run reach 1,000 plus a twentieth of the rows it had then, as the
+  counters of `pg_stat_user_tables` count them; `relpages` and `relallvisible` in `pg_class`
+  change only when `VACUUM` or `ANALYZE` writes them. A test brings a run forward by changing
+  that many rows: a tenth more cases, by the rules of the order's §5, passes the mark of all four
+  tables, and the run starts within 60 seconds, without a restart.
+- Each `VACUUM` runs with `vacuum_cost_delay` at 2 ms in the thread's session, the throttle
+  PostgreSQL 12 gives autovacuum, so that it shares the disk with the requests as autovacuum
+  does. It takes the lock `CREATE INDEX CONCURRENTLY` takes, so the thread runs one at a time,
+  and it waits for an autovacuum that holds the lock, which PostgreSQL then cancels unless it
+  prevents wraparound.
+- A table the app's role does not own is neither indexed nor vacuumed, since PostgreSQL would
+  skip such a `VACUUM` with a warning only; the log says so. In a stock deployment the app's role
+  owns all four.
+- On a quiet database, once a run has ended, `relallvisible` equals `relpages` in `pg_class` for
+  each table it vacuumed.
+- A thread that loses its connection opens a new one at its next check, and does the work of a
+  start again.
+
 The app's log, in IRIS's format, as the lines of the defaults of `2.4.29-3`:
 
 ```
-… :: INFO :: indexes :: … :: iris-web-2x: building index iw2x_ucea_user_case
-… :: INFO :: indexes :: … :: iris-web-2x: index iw2x_ucea_user_case built in 41.2 s
-… :: WARNING :: indexes :: … :: iris-web-2x: index iw2x_cases_all was left invalid by an interrupted build; building it again
-… :: INFO :: indexes :: … :: iris-web-2x: indexes ready: 8 of 8, 3 built at this start, in 95.0 s
+… :: INFO :: maintenance :: … :: iris-web-2x: building index iw2x_ucea_user_case
+… :: INFO :: maintenance :: … :: iris-web-2x: index iw2x_ucea_user_case built in 41.2 s
+… :: WARNING :: maintenance :: … :: iris-web-2x: index iw2x_cases_all was left invalid by an interrupted build; building it again
+… :: INFO :: maintenance :: … :: iris-web-2x: vacuuming cases
+… :: INFO :: maintenance :: … :: iris-web-2x: cases vacuumed in 212.4 s
+… :: INFO :: maintenance :: … :: iris-web-2x: ready: 8 of 8 indexes, 3 built at this start; 4 of 4 tables vacuumed; in 310.5 s
+… :: INFO :: maintenance :: … :: iris-web-2x: vacuuming case_tags: 120000 rows changed since its last run
+… :: INFO :: maintenance :: … :: iris-web-2x: case_tags vacuumed in 2.1 s
 ```
 
-A build that fails logs an ERROR naming the index and the cause, and the last line becomes a
-WARNING, `iris-web-2x: indexes not ready: 7 of 8; the next start tries again`. The order's §5
-holds from the line `indexes ready` on.
+A build or a vacuum that fails logs an ERROR naming the index or the table and the cause, and
+the ready line becomes a WARNING, such as
+`iris-web-2x: not ready: 7 of 8 indexes; 4 of 4 tables vacuumed; the next start tries again`.
+The order's §5 holds from the line `iris-web-2x: ready:` on.
 
 ### 4.7 The page (Z6, Z10)
 
@@ -279,6 +316,11 @@ holds from the line `indexes ready` on.
   text, never as HTML. A request the page drops for a newer one shows nothing (C3).
 - Refresh and the switch draw the first page again, with the search, the filters and the order
   kept; Refresh notifies as in 2.4.29.
+- The page keeps its two numbers while the switch, the search and the filters stay as they are,
+  and sends a draw that changes only the page, its size or the order with `counts=false` (W1);
+  Refresh, the switch, a search and a filter count again. As in 2.4.29, the numbers hold until
+  then: a case another user creates or closes meanwhile shows in the rows but not in the
+  numbers, so the last page may be a row short or long.
 
 ## 5. Part B — a new tag added twice at once (Z11)
 
@@ -331,11 +373,11 @@ holds from the line `indexes ready` on.
 
 `app/views.py` registers the routes of §4.1 and starts the build of §4.6 after post-init. The
 values are those of the tag's files; the build checks them on the base. Three files are added,
-under `app/iw2x/`: `__init__.py`, `overview.py` (the routes and their queries) and `indexes.py`
-(the table of §4.6 and the build). The repository keeps them in `added/`, at their paths under
-`/iriswebapp`, with their sha256 in `patches/added.sha256`; the build checks that the base has
-none of them, installs them mode `644`, owner `root:root`, and checks them. Seventeen files of
-IRIS change and three are added.
+under `app/iw2x/`: `__init__.py`, `overview.py` (the routes and their queries) and
+`maintenance.py` (the table of §4.6, the build of the indexes and the vacuum). The repository
+keeps them in `added/`, at their paths under `/iriswebapp`, with their sha256 in
+`patches/added.sha256`; the build checks that the base has none of them, installs them mode
+`644`, owner `root:root`, and checks them. Seventeen files of IRIS change and three are added.
 
 ## 9. Tests (Z15, P1)
 
@@ -382,6 +424,7 @@ swap and after the way back.
 | A12 | new | Tasks is not searched: `0.25`, which 2.4.29 finds through the share of a case with one task of four done, finds nothing |
 | A13 | new | Empty and missing values come first in ascending order and last in descending, ties among them by case number descending, on Classification (cases without one) and on Tasks (cases without tasks, and one whose tasks all have other statuses) |
 | A14 | new | With the app stopped, Refresh shows nginx's 502 in the table as `HTTP 502 Bad Gateway`, as text; with nginx stopped, `no answer from the server`; with both running again, Refresh shows the rows |
+| A15 | new | A page click, a page size and a sort send `counts=false` and keep the numbers; a search, a filter, the switch and Refresh count again (W1) |
 | E1 | new | With a description holding text outside ASCII and mixed line endings, a sync without a change posts nothing and logs no update |
 | E2 | new | A change on the server with no local change replaces the editor's text without a conflict |
 | E3 | new | A local change and a change on the server: the message, the local text in the clipboard, then the server's description, `Changes saved`, and the next sync posts nothing |
@@ -404,7 +447,7 @@ Dockerfile names.
 
 | # | | Check |
 |---|---|---|
-| I1 | new | Swapped in under a database the stock 2.4.29 has used, the app's log names the eight indexes it builds and the ready line, and all eight are valid |
+| I1 | new | Swapped in under a database the stock 2.4.29 has used, the app's log names the eight indexes it builds, the four tables it vacuums and the ready line, and all eight indexes are valid |
 | I2 | same | On every start of this table the app answers and the worker takes a task (the renderer's manual hook) |
 | I3 | same | Back on the stock 2.4.29, it starts and runs |
 | I4 | new | After that way back the eight indexes are still there, valid |
@@ -412,7 +455,9 @@ Dockerfile names.
 | I6 | same | I3 with `--old` |
 | I7 | new | A build kept waiting past 180 seconds by a transaction that holds an old snapshot: the app answers meanwhile and gunicorn keeps its worker, the worker takes a task, the Overview answers, and the ready line comes only once the transaction ends |
 | I8 | new | The app stopped while a build waits leaves an index invalid; the next start logs it, builds it again, and all eight are valid |
-| I9 | new | A start with every index present builds none and logs the ready line |
+| I9 | new | A start with every index present builds none, vacuums the four tables and logs the ready line |
+| I10 | new | At the ready line, `relallvisible` equals `relpages` in `pg_class` for each of the four tables |
+| I11 | new | Rows added by SQL past the mark of §4.6 in each of the four tables are followed, without a restart and within 120 seconds, by a run the log names for each, after which `relallvisible` equals `relpages` again |
 
 ### 9.5 `check-scale.py` and `.github/workflows/scale.yml` (P1)
 
@@ -422,15 +467,20 @@ either image may be left out.
 
 - It builds both databases of the order's §5 from nothing: the stock database image in a
   container with 1 GiB of memory and no swap, its schema made by the image's post-init, then
-  the rows by `generate_series` in SQL, then `VACUUM ANALYZE`. Case n of N opens
-  ⌊(N − n) · 730 / N⌋ + 1 days before the build. No container has a network outside the run's
-  own during the run.
+  the rows by `generate_series` in SQL, then `ANALYZE` and no `VACUUM` (O10): the image's start
+  vacuums the four tables of §4.6, and the order's §5 is measured from its ready line. Case n
+  of N opens ⌊(N − n) · 730 / N⌋ + 1 days before the build. No container has a network outside
+  the run's own during the run.
 - A client container on the app's network calls the app's port with the API keys of the six
   users and times each request from its sending to the last byte of its answer, three discarded
   runs, then 20 (C1). For a request of the Overview, a run's page time is the client's time less
   that answer's `count;dur`: the median of the 20 differences is the page's time of the order's
   §5.1 and §5.2, the median of `count;dur` the counts' time of §5.3, and the median of the
   client's times that of §5.4 and §5.5. A request within a case has the client's time alone.
+  Each request of the Overview goes as the page sends it (W1): with the counts for the first
+  draw and after a change of the switch, the search or a filter, with `counts=false` for a draw
+  that changes only the page, its size or the order; a draw without the counts has no
+  `count;dur`, so its client's time is its page's time.
 - **Memory** (P1): the app container's cgroup memory, on an app container started for the
   requests of §5.1. Its level is `memory.current` when the app first answers, and `memory.peak`
   is read then too. If `memory.peak` after the requests is higher, the rise is that peak less
@@ -442,9 +492,10 @@ either image may be left out.
 - **Shown** on `--control`: on `2.4.29-3`, whose one request to `/overview/filter` stands for
   the pages, §5.1 and §5.6 fail; a request is cut once it has failed, and the app container,
   under a memory limit, is stopped.
-- **Recorded**: the times of §5.2 to §5.5; how long the indexes take to build on the reference
-  database; a start on it without the indexes; a start after an interrupted build; how long a
-  cheap request of another user waits during the slowest Overview request.
+- **Recorded**: the times of §5.2 to §5.5; how long the indexes take to build and the tables to
+  vacuum on the reference database; a start on it without the indexes; a start after an
+  interrupted build; how long a cheap request of another user waits during the slowest Overview
+  request; after a tenth more cases, when the image's next vacuum came and how long it took.
 - The last result goes into this file and, after the release, into the README.
 
 ### 9.6 The checks of today
@@ -461,10 +512,10 @@ them.
 - **README:** the list of what the image adds gains A, B and C ("seven things" becomes ten);
   "Twelve files of IRIS change" becomes seventeen, three added, and the table gains their rows.
   A section on A: the routes, the order, the search and the filters, the indexes with the SQL
-  that removes them, the start log's lines, the 30-second limit, the dependency on the
-  database's ctype, and the last result of the scale test; sections on B and C. The column
-  control no longer sits "under Add filter". The list of checks names the new tests and the
-  scale job; the examples name `2.4.29-4`.
+  that removes them, the vacuum and when it runs, the start log's lines, the 30-second limit,
+  the dependency on the database's ctype, and the last result of the scale test; sections on B
+  and C. The column control no longer sits "under Add filter". The list of checks names the new
+  tests and the scale job; the examples name `2.4.29-4`.
 - **NOTICE:** "twelve files" becomes seventeen, and the added files are listed, all as this
   repository's own change.
 - **Dockerfile:** the header comment names A, B and C; the build installs and checks the added
@@ -518,8 +569,8 @@ DFIR-IRIS 2.4.29 (ghcr.io/dfir-iris/iriswebapp_app@sha256:d7d23026bdde5932780758
 - a note's editor, shown or hidden as the user last left it and remembered in the browser,
   with the default set by IW2X_NOTE_EDITOR;
 - the Overview paged by the server: one page of cases at a time, sorted, searched, filtered
-  and counted on indexes the image creates at start (iw2x_*), each request stopped at
-  30 seconds;
+  and counted on indexes the image creates at start (iw2x_*) and on tables it keeps
+  vacuumed, each request stopped at 30 seconds;
 - requests that create the same new tag at the same time all succeed;
 - the summary editor tells its own unchanged text from a change for any text, and after a
   conflict shows the description from the server;
