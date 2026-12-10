@@ -27,29 +27,37 @@ keep their keys and values but for the version, the revision and the creation ti
 ## 2. Decisions
 
 IDs: `O` the owner's decisions in the order; `Z` the maintainer's assumptions, held unless
-vetoed; `W` decisions for the owner; `P` gaps in the order, for the consumer. Round 01 is the
-order with `reply-01`.
+vetoed; `W` decisions for the owner; `P` gaps in the order, for the consumer; `C` the
+consumer's points in a query. Round 01 is the order with `reply-01`, round 02 `query-02` with
+`reply-02`.
 
 | ID | Decision | Status | Round |
 |---|---|---|---|
 | O1–O9 | As in the order's §3: A, B and C and nothing else, with the comments that name the removed `SPEC.md` tidied; the order's §4–§8 are the requirements, the mechanism the maintainer's; the database changes only by indexes, none unique, created by the image idempotently outside Alembic, named `iw2x_…`, listed in the README with the SQL that removes them; `GET /overview/filter` keeps its behaviour and the Overview stops using it; the indexes the Overview's queries need, the one on `user_case_effective_access` also serving the check of one case, and no index or `IN` list of other routes; added files recorded as patched ones are; version `2.4.29-4`, tag `v2.4.29-4`, the README's release procedure; nothing public without the owner's word, implementation only after the owner's go on this file; the scale test a script and a CI job started by hand | agreed | 01 |
-| Z1 | One request per draw returns a page and its counts; a `Server-Timing` header gives the time of each part (§4.1) | open | 01 |
-| Z2 | The routes, their parameters, answers and errors of §4.1 | open | 01 |
-| Z3 | Letters fold by PostgreSQL's `lower()` under the database's ctype; text keys compare by code point of the folded text, as 2.4.29's DataTables compares them (§4.3) | open | 01 |
-| Z4 | The searched texts as §4.4 details them | open | 01 |
-| Z5 | Empty and missing values first in ascending order for every key, Tasks included; the default order shown on Title; one column at a time (§4.3) | open | 01 |
-| Z6 | The search box and the filter fields send their request 400 ms after the last change (§4.7) | open | 01 |
-| Z7 | The queries of §4.5, each stopped at 30 seconds; the error shown in the table (§4.5, §4.7) | open | 01 |
-| Z8 | The eight indexes of §4.6; the scale test confirms each, and a change comes back in a round | open | 01 |
-| Z9 | The build at start of §4.6: in the app's gunicorn worker alone, in the background, under an advisory lock, concurrently; the log lines of §4.6 | open | 01 |
-| Z10 | The quick view fetches its case when it opens; a row carries only what the table renders (§4.1, §4.7) | open | 01 |
-| Z11 | B through `Tags.save()` and `add_db_tag`; two requests that change the tags of one case at once stay out of B (§5) | open | 01 |
-| Z12 | C by the text the editor last loaded or saved; a save announced over the collaboration socket reloads without a check, as in 2.4.29 (§6) | open | 01 |
-| Z13 | The versioned script URLs of §7 | open | 01 |
-| Z14 | Seven patches and three added files, as §8 lists them | open | 01 |
-| Z15 | The tests of §9: `check-ui.py` kept with T7 replaced; `check-app.py`, `check-start.py` and `check-scale.py`, the first two with a control on `2.4.29-3` | open | 01 |
-| Z16 | Documentation as §10; steps as §11; the tag message of §12 | open | 01 |
-| P1 | The measure of memory in §5.6 of the order (§9.5) | open | 01 |
+| Z1 | One request per draw returns a page and its counts; a `Server-Timing` header gives the time of each part (§4.1) | agreed | 02 |
+| Z2 | The routes, their parameters, answers and errors of §4.1 | agreed | 02 |
+| Z3 | Letters fold by PostgreSQL's `lower()` under the database's ctype; text keys compare by code point of the folded text, as 2.4.29's DataTables compares them (§4.3) | agreed | 02 |
+| Z4 | The searched texts as §4.4 details them | agreed | 02 |
+| Z5 | Empty and missing values first in ascending order for every key, Tasks included; the default order shown on Title; one column at a time (§4.3) | agreed | 02 |
+| Z6 | The search box and the filter fields send their request 400 ms after the last change (§4.7) | agreed | 02 |
+| Z7 | The queries of §4.5, each stopped at 30 seconds; the error shown in the table (§4.5, §4.7) | agreed | 02 |
+| Z8 | The eight indexes of §4.6; the scale test confirms each, and a change comes back in a round | agreed | 02 |
+| Z9 | The build at start of §4.6: in the app's gunicorn worker alone, in the background, under an advisory lock, concurrently; the log lines of §4.6 | agreed | 02 |
+| Z10 | The quick view fetches its case when it opens; a row carries only what the table renders (§4.1, §4.7) | agreed | 02 |
+| Z11 | B through `Tags.save()` and `add_db_tag`; two requests that change the tags of one case at once stay out of B (§5) | agreed | 02 |
+| Z12 | C by the text the editor last loaded or saved; a save announced over the collaboration socket reloads without a check, as in 2.4.29 (§6) | agreed | 02 |
+| Z13 | The versioned script URLs of §7 | agreed | 02 |
+| Z14 | Seven patches and three added files, as §8 lists them | agreed | 02 |
+| Z15 | The tests of §9: `check-ui.py` kept with T7 replaced; `check-app.py`, `check-start.py` and `check-scale.py`, the first two with a control on `2.4.29-3` | agreed | 02 |
+| Z16 | Documentation as §10; steps as §11; the tag message of §12 | agreed | 02 |
+| P1 | The memory of the order's §5.6 is the rise itself: the peak after the requests less the level at the first answer when the requests set the peak, else the highest sampled level less it, said so; K13 takes the same (§9.5) | agreed | 02 |
+| C1 | For a request of the Overview, the page's time is the median of the client's times less `count;dur`; the counts' time the median of `count;dur`; the client's time alone for the order's §5.4 and §5.5 (§9.5) | agreed | 02 |
+| W1 | Whether the page keeps its two numbers across draws that change only the page, its size or the order (the consumer's C2); until the owner says otherwise, Z1 stands | open | 02 |
+| C3 | A draw runs at most three queries, which share one budget of 30 seconds; an answer that is not IRIS's envelope shows its status, and every message shows as text (§4.5, §4.7, A14) | open | 02 |
+| C4 | The app is the process gunicorn runs (`'gunicorn' in sys.modules`), whatever `IRIS_WORKER` holds (§4.6) | open | 02 |
+| C5 | Z11 read as the order's §6.1 means it: requests on different objects; `save_case_tags`, which clears a case's links and appends them again, is another race, out of this release | agreed | 02 |
+| C6 | The checks of literal special characters, of Tasks left out of the search, and of empty values in a sort (A4, A5, A12, A13) | agreed | 02 |
+| C7 | K13 runs the database as §9.5 does: the stock image with its settings, 1 GiB, no swap | agreed | 02 |
 
 ## 3. What IRIS 2.4.29 does
 
@@ -60,12 +68,14 @@ shape the design.
 - **The Overview's data.** `get_overview_db` dumps each case with `CaseDetailsSchema`, which
   includes every relationship of `Cases`, `note_directories` among them (a backref of
   `NoteDirectory`). DataTables is 1.10.16 (`datatables.min.js`, which the default layout loads).
-- **The schema's indexes**, from the models and the migrations: `cases` has its primary key
-  alone; `user_case_effective_access` its primary key `id` alone, since the model's
-  `UniqueConstraint('case_id', 'user_id')` is a bare expression in the class body, which
-  SQLAlchemy never applies; `case_tags` its primary key `(case_id, tag_id)`, a unique constraint
-  on the same pair and an index on `tag_id`; `case_tasks.task_case_id` and
-  `note_directory.case_id` none; `tags.tag_title` is unique.
+- **The schema's indexes**, read from a database the stock 2.4.29 has just set up: `cases`,
+  `case_tasks`, `note_directory` and `user_case_effective_access` have their primary keys alone,
+  the last since the model's `UniqueConstraint('case_id', 'user_id')` is a bare expression in the
+  class body, which SQLAlchemy never applies; `case_tags` has its primary key `(case_id, tag_id)`,
+  named `case_tags_case_id_tag_id_key`, and an index on `tag_id`; `tags` has two unique
+  constraints on `tag_title`, `tags_tag_title_key` and `tags_tag_title_key1`, the second from the
+  migration `50f28953a485`. The database is PostgreSQL 12.22 on Alpine, whose `en_US.utf8`
+  folds every letter in `lower()` and orders text by code point, as `C` does.
 - **What DataTables searches and sorts** is what the renderers of `overview.js` return: the
   outcome as the enum's name (`true_positive_with_impact`); the title, or `#` and the case number
   when `isWhiteSpace` (`/^\s+$/`) holds, so not for an empty name; the severity, the customer, the
@@ -129,7 +139,7 @@ status, the reviewer and the description.
 
 Errors come in IRIS's envelope: 400 for a value the table above does not allow, a filter of an
 unknown column or of `tasks` included; 404 for a case the user may not see, as for one that does
-not exist; 503 for a query stopped at 30 seconds (§4.5). Other parameters, such as `cid`, are
+not exist; 503 for a request stopped at 30 seconds (§4.5). Other parameters, such as `cid`, are
 ignored.
 
 ### 4.2 Which cases
@@ -157,9 +167,10 @@ without a close date. The quick view's route follows the same rule, whatever the
 
 - Text keys fold with PostgreSQL's `lower()` and compare by code point (`COLLATE "C"`). 2.4.29's
   DataTables lowercases them too and compares UTF-16 code units, the same order for every
-  character up to U+FFFF. `lower()` follows the database's `LC_CTYPE`: the stock database's
-  `en_US.utf8` folds every letter, a database created with `C` folds ASCII letters alone. The
-  README says so.
+  character up to U+FFFF. The stock database orders text so anyway (§3); `COLLATE "C"` keeps the
+  order on a database whose collation orders otherwise. `lower()` follows the database's
+  `LC_CTYPE`: the stock database's `en_US.utf8` folds every letter, a database created with `C`
+  folds ASCII letters alone. The README says so.
 - Empty and missing values come first in ascending order and last in descending, for every
   key; a case without tasks, or whose tasks all have other statuses, has no share. Ties go by
   case number, descending, in both directions.
@@ -188,13 +199,16 @@ without a close date. The quick view's route follows the same rule, whatever the
 
 ### 4.5 The queries (Z7)
 
-- A page takes the ids of its cases from the indexes of §4.6 alone, with the user's access by
-  `EXISTS`; then its rows, its tags and its tasks for those ids, at most one page of them; then
-  the counts. No query carries more case ids than a page.
-- Each query of the two routes runs under `SET LOCAL statement_timeout = '30s'`. A query
-  stopped there answers 503 with the message
-  `The query ran longer than 30 seconds and was stopped.`; the connection goes back to the pool
-  clean, and the next request runs as usual.
+- A draw runs at most three queries. The page is one: the ids of its cases from the indexes of
+  §4.6 alone, with the user's access by `EXISTS`, then its rows, tags and tasks for those ids, at
+  most one page of them; the lists of matching ids of §4.4 are subqueries of it. The counts are
+  one query each: the cases that match, and, while a search or a filter is set, the cases the
+  user may see. The quick view runs one query. No query carries more case ids than a page.
+- The queries of one request share one budget of 30 seconds: each runs under
+  `SET LOCAL statement_timeout` set to what is left of it, so no query runs longer than 30
+  seconds and a request ends well within nginx's 90 (C3). A request stopped there answers 503
+  with the message `The request ran longer than 30 seconds and was stopped.`; the connection
+  goes back to the pool clean, and the next request runs as usual.
 - The days open use the app's `date.today()`, passed to the query.
 
 ### 4.6 The indexes (Z8, Z9)
@@ -213,15 +227,18 @@ None is unique. The scale test (§9.5) confirms each against the order's §5; a 
 table comes back in a round. Each goes with `DROP INDEX CONCURRENTLY IF EXISTS <name>;`, which
 the README lists.
 
-**The build at start.** After post-init, the app's gunicorn worker starts one background
-thread with a database connection of its own; the worker builds nothing. Under a PostgreSQL
-advisory lock, so that one process builds at a time (another that finds it taken logs so and
-leaves the build to the holder), the thread keeps every index of the table that is valid,
-drops one left invalid with `DROP INDEX CONCURRENTLY`, and builds each missing one with
-`CREATE INDEX CONCURRENTLY`, which blocks no read or write but waits for the transactions open
-when it starts. Meanwhile the Overview answers as it does without them. A build interrupted at
-any point leaves an index invalid or absent, and the next start completes it. An index is known
-by its name: a release that changes one gives it a new name.
+**The build at start.** After post-init, the app's gunicorn worker starts one background thread
+with a database connection of its own; the worker builds nothing. A process knows it is the app
+when gunicorn runs it (`'gunicorn' in sys.modules`), as for the lines of the defaults of
+`2.4.29-3`: IRIS imports gunicorn nowhere, and the Celery worker loads the same application
+without it, whatever `IRIS_WORKER` holds (C4). Under a PostgreSQL advisory lock, so that one
+process builds at a time (another that finds it taken logs so and leaves the build to the
+holder), the thread keeps every index of the table that is valid, drops one left invalid with
+`DROP INDEX CONCURRENTLY`, and builds each missing one with `CREATE INDEX CONCURRENTLY`, which
+blocks no read or write but waits for the transactions open when it starts. Meanwhile the
+Overview answers as it does without them. A build interrupted at any point leaves an index
+invalid or absent, and the next start completes it. An index is known by its name: a release
+that changes one gives it a new name.
 
 The app's log, in IRIS's format, as the lines of the defaults of `2.4.29-3`:
 
@@ -252,7 +269,11 @@ holds from the line `indexes ready` on.
 - Clicking a title opens the quick view, which fetches its case from the second route and shows
   what 2.4.29 shows.
 - An error shows in the table's body as `The cases could not be loaded: <message>`, with the
-  information line empty, and never as an `alert()`; the next request runs as usual.
+  information line empty, and never as an `alert()`; the next request runs as usual. The message
+  is the envelope's; for an answer without IRIS's envelope, such as nginx's 502 or 504 page, it is
+  the status and its reason (`HTTP 502 Bad Gateway`), never the body; with no answer at all, as
+  when the connection drops, it is `no answer from the server`. A message goes into the cell as
+  text, never as HTML. A request the page drops for a newer one shows nothing (C3).
 - Refresh and the switch draw the first page again, with the search, the filters and the order
   kept; Refresh notifies as in 2.4.29.
 
@@ -336,27 +357,32 @@ the rows from the information line, which both images show; its other checks sta
 
 The stack of `check-ui.py` (the stock database and nginx, browser profiles kept on disk), with
 `--old` set to `2.4.29-3` in CI. Cases come from IRIS's API, with titles in and outside ASCII, the
-tags `alpha`, `beta` and `beta2`, tasks of every status and some cases closed; a second user sees
-only some cases; the database gets a case without an owner and a second access row of one user
-for one case. A first profile uses `--old` before the swap and after the way back.
+tags `alpha`, `beta` and `beta2`, tasks of every status (one case with one task of four done,
+one whose tasks are all canceled), cases without a classification, and some cases closed; a
+second user sees only some cases; the database gets what the API cannot make: a case without an
+owner and a second access row of one user for one case. A first profile uses `--old` before the
+swap and after the way back.
 
 | # | | Check |
 |---|---|---|
 | A1 | new | The Overview asks the server for one page: 25 rows out of more than 25 cases, and the page sizes 10, 25, 50 and 100 |
 | A2 | new | The information line's numbers equal the cases the user may see and those that match a search or a filter |
 | A3 | new | The newest case comes first; each sortable header sorts by its key both ways, ties by case number descending; Tags does not sort; shift-click sorts by one column |
-| A4 | same | The search finds words in different columns, hidden ones included, a phrase in quotes, and `ÉTÉ` finds `été` |
-| A5 | new | A filter reads its text literally and folded; Tags matches a whole tag (`Beta` finds `alpha, beta`, not `beta2`); Tasks has no field; filters and search apply together |
+| A4 | same | The search finds words in different columns, hidden ones included, a phrase in quotes, and `ÉTÉ` finds `été`; `.`, `(`, `%`, `_`, `\` and `'` in the search box read literally |
+| A5 | new | A filter reads its text literally and folded, `.`, `(`, `%`, `_`, `\` and `'` included; Tags matches a whole tag (`Beta` finds `alpha, beta`, not `beta2`); Tasks has no field; filters and search apply together |
 | A6 | new | Six characters typed at once send one request; no SearchBuilder |
 | A7 | same | The cells of the same cases render as on `--old`; the column control and its choice work |
 | A8 | new | The quick view fetches its case when it opens and shows the fields of 2.4.29; its route answers 404 for a case the user may not see |
 | A9 | same | The second user sees exactly their cases; the case without an owner is absent; the case with two access rows shows once; the switch shows all cases |
-| A10 | new | With `user_case_effective_access` locked by the test for 35 seconds once the page has loaded, the table shows the error after 30, and Refresh, once the lock is gone, shows the rows |
+| A10 | new | With `user_case_effective_access` locked by the test once the page has loaded, Refresh shows the error in the table after 30 seconds; once the lock is gone, Refresh shows the rows |
 | A11 | same | `GET /overview/filter` answers as on `--old`, for the same database |
-| C1 | new | With a description holding text outside ASCII and mixed line endings, a sync without a change posts nothing and logs no update |
-| C2 | new | A change on the server with no local change replaces the editor's text without a conflict |
-| C3 | new | A local change and a change on the server: the message, the local text in the clipboard, then the server's description, `Changes saved`, and the next sync posts nothing |
-| C4 | same | With ASCII text a sync without a change posts nothing, and typing then saving posts the text |
+| A12 | new | Tasks is not searched: `0.25`, which 2.4.29 finds through the share of a case with one task of four done, finds nothing |
+| A13 | new | Empty and missing values come first in ascending order and last in descending, ties among them by case number descending, on Classification (cases without one) and on Tasks (cases without tasks, and one whose tasks all have other statuses) |
+| A14 | new | With the app stopped, Refresh shows nginx's 502 in the table as `HTTP 502 Bad Gateway`, as text; with nginx stopped, `no answer from the server`; with both running again, Refresh shows the rows |
+| E1 | new | With a description holding text outside ASCII and mixed line endings, a sync without a change posts nothing and logs no update |
+| E2 | new | A change on the server with no local change replaces the editor's text without a conflict |
+| E3 | new | A local change and a change on the server: the message, the local text in the clipboard, then the server's description, `Changes saved`, and the next sync posts nothing |
+| E4 | same | With ASCII text a sync without a change posts nothing, and typing then saving posts the text |
 | B1 | new | Two requests through `add_db_tag` (two case updates), made to interleave, both succeed; the database has one tag, which both cases link |
 | B2 | new | The same through `Tags.save()` (two cases created from one template) |
 | B3 | same | A new tag added alone links to its case, and stays in an IOC's tags field |
@@ -397,12 +423,19 @@ either image may be left out.
   ⌊(N − n) · 730 / N⌋ + 1 days before the build. No container has a network outside the run's
   own during the run.
 - A client container on the app's network calls the app's port with the API keys of the six
-  users, times each request as the order's §5 does (three discarded runs, then the median of
-  20), and reads the `Server-Timing` header.
-- **Asserted** on the image: §5.1, with the counts apart; and §5.6, its memory measured as the
-  app container's cgroup `memory.peak` less its `memory.current` when the app first answers,
-  on an app container started for the requests of §5.1. Each query's case-id lists and rows
-  are checked in an untimed pass with `auto_explain`.
+  users and times each request from its sending to the last byte of its answer, three discarded
+  runs, then 20 (C1). For a request of the Overview, a run's page time is the client's time less
+  that answer's `count;dur`: the median of the 20 differences is the page's time of the order's
+  §5.1 and §5.2, the median of `count;dur` the counts' time of §5.3, and the median of the
+  client's times that of §5.4 and §5.5. A request within a case has the client's time alone.
+- **Memory** (P1): the app container's cgroup memory, on an app container started for the
+  requests of §5.1. Its level is `memory.current` when the app first answers, and `memory.peak`
+  is read then too. If `memory.peak` after the requests is higher, the rise is that peak less
+  the level; if not, the start set the peak, and the rise is the highest `memory.current`
+  sampled every 100 ms while the requests run, less the level, and the result says it was
+  sampled.
+- **Asserted** on the image: §5.1, with the counts apart, and §5.6. Each query's case-id lists
+  and rows are checked in an untimed pass with `auto_explain`.
 - **Shown** on `--control`: on `2.4.29-3`, whose one request to `/overview/filter` stands for
   the pages, §5.1 and §5.6 fail; a request is cut once it has failed, and the app container,
   under a memory limit, is stopped.
@@ -417,7 +450,8 @@ Every check that CI runs on `main` at `fc2d801` runs again, on its images: the r
 the upstream lines, `check-image.py`, `check-iris.sh` with its control on `2.4.29-1`,
 `check-ui.py` with `--old` and its control on `2.4.29-2`, T7 replaced, and the archive round
 trip. CI adds §9.3 and §9.4 with their controls on `2.4.29-3`, the release runs §9.3 and §9.4
-before it publishes, and the `image` job's timeout grows to fit them.
+before it publishes, and the timeouts of CI's `image` job and of the release's job grow to fit
+them.
 
 ## 10. Documentation (Z16)
 
