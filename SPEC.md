@@ -31,7 +31,8 @@ vetoed; `W` decisions for the owner; `P` gaps in the order, for the consumer; `C
 consumer's points in a query. Round 01 is the order with `reply-01`, round 02 `query-02` with
 `reply-02`, round 03 `query-03` with `reply-03`, round 04 `query-04` with `reply-04`, round 05
 `query-05` with `reply-05`, round 06 `query-06` with `reply-06`, round 07 `query-07` and the
-owner's go, round 08 `reply-08`, which ends step 1.
+owner's go, round 08 `reply-08`, which ends step 1, and round 09 `query-09`, which accepts step 1,
+with `reply-09`.
 
 | ID | Decision | Status | Round |
 |---|---|---|---|
@@ -67,7 +68,9 @@ owner's go, round 08 `reply-08`, which ends step 1.
 | C9 | After the ready line, a check or a `VACUUM` that fails is logged, the thread goes on, and the table is tried again at a later check; a counter lower than the one remembered, after a statistics reset, has its table vacuumed at that check (§4.6, I12, I13) | agreed | 06 |
 | C10 | After a start that ends `not ready` because a vacuum failed, the checks go on, the next one takes that table again, and the ready line comes once all four tables are vacuumed and all eight indexes valid; an index that failed waits for the next start (§4.6) | agreed | 06 |
 | O12 | The owner's go on this file for the implementation | given (owner) | 07 |
-| Z18 | The tests as step 1 left them (§9.3, §9.4): A2 and A12 hold on 2.4.29-3 too and are `[same]`; A2, A3 and A13 judge the rows the table lists, A3 also pages of ten; the summary changes on the server are made in the database; a worker takes a task through IrisCheck, each start with the broker up and its queue empty; I2 leaves the way backs to I3 and I6; I8 ends the build's connection with the app; I10 and I11 read the visibility map after an `ANALYZE`, every table with pages | open | 08 |
+| Z18 | The tests as step 1 left them (§9.3, §9.4): A2 and A12 hold on 2.4.29-3 too and are `[same]`; A2, A3 and A13 judge the rows the table lists, A3 also pages of ten; the summary changes on the server are made in the database; a worker takes a task through IrisCheck, each start with the broker up and its queue empty; I2 leaves the way backs to I3 and I6; I8 ends the build's connection with the app; I10 and I11 read the visibility map after an `ANALYZE`, every table with pages | agreed | 09 |
+| C11 | A4 also finds a case by a word that only a hidden column holds, such as a customer's name with Customer hidden; not by a case number, which a title IRIS saves holds too (§3, §9.3); in step 3 | agreed | 09 |
+| C12 | A8 keeps the quick view's text of a case on `--old` and compares it on the image, the relative time apart, as A7 compares the cells (§9.3); in step 3 | agreed | 09 |
 
 ## 3. What IRIS 2.4.29 does
 
@@ -94,10 +97,14 @@ shape the design.
   `sanitizeHTML` (`filterXSS`); the tags as an array, which DataTables joins with commas; the days
   open, from the app's `date.today()`; the tasks' share. It sorts text lowercased and compared
   by UTF-16 code unit, an empty value first.
-- **2.4.29 does not search Tasks.** DataTables gives the column the type `html`, whose search
-  formatter keeps strings only, and the share is a number, so it never reaches the row's searched
-  text; the order's "2.4.29 searches the share as text" does not happen, and A12 holds on both
-  images.
+- **2.4.29 searches Tasks only where every case the table holds has tasks.** DataTables types a
+  column by its cells' `type` data, which the Tasks renderer leaves as the raw `tasks_status`. One
+  `null`, a case without tasks, is enough for the type `html`, whose search formatter passes on
+  only what DataTables counts as empty: the share then reaches the row's searched text only as
+  `0`, or as `NaN` for a case whose tasks all have other statuses. Where every case has tasks, no
+  type matches, the column falls back to `string`, and the share is searched as text (`0.25`).
+  The image searches no share, as the order's §4.6 asks; the test has cases without tasks, so A12
+  holds on both images.
 - **DataTables 1.10.16 with server-side processing.** A request carries `draw`, `start`,
   `length`, the order and each column's search; an answer older than the last `draw` is
   dropped. The smart search splits at spaces, keeps a phrase in double quotes as one word, and
@@ -111,6 +118,8 @@ shape the design.
   `proxy_intercept_errors`) and gives up on the app after 90 seconds (`proxy_read_timeout`).
 - **Tags.** `add_db_tag` looks the title up, calls `Tags.save()`, which looks it up again and
   inserts, and returns its own object rather than the one `save()` returns.
+- **Titles.** `Cases.save()` (`app/models/cases.py`) renames a case `#<number> - <name>` after its
+  first commit, so the title of a case made through IRIS holds its number (C11).
 - **The summary editor.** Ace's `auto` newline mode joins the lines with the first line ending it
   finds, so a text with mixed line endings does not come back byte for byte either; the
   collaboration socket's `save` calls `sync_editor(true)`, which reloads without a check. The
@@ -422,8 +431,8 @@ check, and extends the check of versioned script names to `case.summary.js`.
 
 ### 9.2 `check-ui.py`
 
-It keeps its images, `--old` and `--control` on `2.4.29-2`. T7 drops SearchBuilder and counts
-the rows from the information line, which both images show; its other checks stay.
+It keeps its images, `--old` and `--control` on `2.4.29-2`. T7 no longer uses SearchBuilder, and
+counts the rows from the information line, which both images show; its other checks stay.
 
 ### 9.3 `check-app.py <image> --old <image>`
 
@@ -444,11 +453,11 @@ check fails for its own rule.
 | A1 | new | The Overview asks the server for one page: 25 rows out of more than 25 cases, and the page sizes 10, 25, 50 and 100 |
 | A2 | same | The numbers the information line shows equal the rows the table lists, with and without a search or a filter, and its total stays that of the rows listed without them |
 | A3 | new | The newest case comes first; each sortable column sorts the cases listed by its key both ways, ties by case number descending; pages of ten under an order full of ties neither overlap nor skip a case; Tags does not sort; shift-click sorts by one column |
-| A4 | same | The search finds words in different columns, hidden ones included, a phrase in quotes, and `ÉTÉ` finds `été`; `.`, `(`, `%`, `_`, `\` and `'` in the search box read literally |
+| A4 | same | The search finds words in different columns, a phrase in quotes, and `ÉTÉ` finds `été`; a word that only a hidden column holds finds its case (C11); `.`, `(`, `%`, `_`, `\` and `'` in the search box read literally |
 | A5 | new | A filter reads its text literally and folded, `.`, `(`, `%`, `_`, `\` and `'` included; Tags matches a whole tag (`Beta` finds `alpha, beta`, not `beta2`); Tasks has no field; filters and search apply together |
 | A6 | new | Six characters typed at once send one request; no SearchBuilder |
 | A7 | same | The cells of the same cases render as on `--old`; the column control and its choice work |
-| A8 | new | The quick view fetches its case when it opens and shows the fields of 2.4.29; its route answers 404 for a case the user may not see |
+| A8 | new | The quick view fetches its case when it opens and shows, for a case no other check changes, what it showed for that case on `--old`, the relative time apart (C12); its route answers 404 for a case the user may not see |
 | A9 | same | The second user sees exactly their cases; the case without an owner is absent; the case with two access rows shows once; the switch shows all cases |
 | A10 | new | With `user_case_effective_access` locked by the test once the page has loaded, Refresh shows the error in the table after 30 seconds; once the lock is gone, Refresh shows the rows |
 | A11 | same | `GET /overview/filter` answers as on `--old`, for the same database |
@@ -574,11 +583,12 @@ Each step ends with a `reply-NN.md`; the consumer verifies it and answers.
    `2.4.29-3`, where §5.1 and §5.6 fail; with it, the planned queries and indexes timed in
    PostgreSQL on the reference database with the four tables of §4.6 vacuumed as the image will
    leave them, so that §4.6 meets the order's §5 before the code.
-3. The change: the patches, the added files, `VERSION`, the documentation, and the steps of §9
-   in `ci.yml` and `release.yml`; a local classic build, every CI script run locally on it,
-   `check-app.py` and `check-start.py` with `--old` and their controls, `check-ui.py` likewise,
-   and `check-scale.py` on the built image, whose result goes into §9.5. The consumer then
-   accepts the local build (K2–K7, K11–K14).
+3. The change: A4 and A8 as C11 and C12 change them, each shown by a variant that breaks its
+   rule alone, A8's on the built image; the patches, the added files, `VERSION`, the
+   documentation, and the steps of §9 in `ci.yml` and `release.yml`; a local classic build, every
+   CI script run locally on it, `check-app.py` and `check-start.py` with `--old` and their
+   controls, `check-ui.py` likewise, and `check-scale.py` on the built image, whose result goes
+   into §9.5. The consumer then accepts the local build (K2–K7, K11–K14).
 4. On the owner's word: the push, CI green on GitHub on that commit, and a run of the scale
    job; the tag message shown to the owner.
 5. The tag on the owner's word, the release, the owner's commit of the published values, the
