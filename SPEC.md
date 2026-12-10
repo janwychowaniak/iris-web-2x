@@ -31,8 +31,8 @@ vetoed; `W` decisions for the owner; `P` gaps in the order, for the consumer; `C
 consumer's points in a query. Round 01 is the order with `reply-01`, round 02 `query-02` with
 `reply-02`, round 03 `query-03` with `reply-03`, round 04 `query-04` with `reply-04`, round 05
 `query-05` with `reply-05`, round 06 `query-06` with `reply-06`, round 07 `query-07` and the
-owner's go, round 08 `reply-08`, which ends step 1, and round 09 `query-09`, which accepts step 1,
-with `reply-09`.
+owner's go, round 08 `reply-08`, which ends step 1, round 09 `query-09`, which accepts step 1,
+with `reply-09`, and round 10 `reply-10`, which ends step 2.
 
 | ID | Decision | Status | Round |
 |---|---|---|---|
@@ -71,6 +71,9 @@ with `reply-09`.
 | Z18 | The tests as step 1 left them (§9.3, §9.4): A2 and A12 hold on 2.4.29-3 too and are `[same]`; A2, A3 and A13 judge the rows the table lists, A3 also pages of ten; the summary changes on the server are made in the database; a worker takes a task through IrisCheck, each start with the broker up and its queue empty; I2 leaves the way backs to I3 and I6; I8 ends the build's connection with the app; I10 and I11 read the visibility map after an `ANALYZE`, every table with pages | agreed | 09 |
 | C11 | A4 also finds a case by a word that only a hidden column holds, such as a customer's name with Customer hidden; not by a case number, which a title IRIS saves holds too (§3, §9.3); in step 3 | agreed | 09 |
 | C12 | A8 keeps the quick view's text of a case on `--old` and compares it on the image, the relative time apart, as A7 compares the cells (§9.3); in step 3 | agreed | 09 |
+| Z19 | The four date indexes on `open_date NULLS FIRST`, so that Open date's orders of §4.3, empty values first ascending and last descending, are an index's scan either way (§4.6) | open | 10 |
+| Z20 | The queries as step 2 timed them: a count reads the cases the user may see first, then tests the search and the filters on them; a case's tags are probed only once a tag matches; Title reads `#` and the number only where that can decide; a draw's transaction sets `jit` off (§4.5) | open | 10 |
+| Z21 | `check-scale.py` as step 2 built it, its checks R1 to R7 the order's §5.1 to §5.7; users 2 to 6 service accounts made through IRIS's API; random descriptions and custom attributes; each answer of R1 checked for its page and its count; `--control` cut and bounded as §9.5 says (§9.5) | open | 10 |
 
 ## 3. What IRIS 2.4.29 does
 
@@ -229,6 +232,13 @@ without a close date. The quick view's route follows the same rule, whatever the
   most one page of them; the lists of matching ids of §4.4 are subqueries of it. The counts are
   one query each: the cases that match, and, while a search or a filter is set, the cases the
   user may see. The quick view runs one query. No query carries more case ids than a page.
+- A count reads the cases the user may see under the switch first, from the indexes, and tests
+  the search and the filters on them, behind a fence (`OFFSET 0`) that keeps its plan from
+  turning on how many cases the planner guesses they pass (Z20). A case's tags are probed only
+  once some tag matches the word or the text, and Title reads `#` and the number only for a word
+  made of `#`, digits and JavaScript's `\s`, the only words that can decide. The transaction of a
+  draw sets `jit` off, as it sets `statement_timeout`; the database's own settings stay as they
+  are.
 - The queries of one request share one budget of 30 seconds: each runs under
   `SET LOCAL statement_timeout` set to the whole milliseconds left of it, so no query runs
   longer than 30 seconds and a request ends well within nginx's 90 (C3). With less than a
@@ -246,8 +256,8 @@ without a close date. The quick view's route follows the same rule, whatever the
 | `iw2x_ucea_user_case` | `ON user_case_effective_access (user_id, case_id) INCLUDE (access_level)` | the Overview's access and the check of one case |
 | `iw2x_cases_open` | `ON cases (case_id) INCLUDE (owner_id, client_id, name, state_id, review_status_id, status_id, severity_id, classification_id, open_date) WHERE close_date IS NULL` | open cases: the default order, search, filters, the other sorts, the counts |
 | `iw2x_cases_all` | the same without `WHERE` | all cases, likewise |
-| `iw2x_cases_open_date` | `ON cases (open_date, case_id) INCLUDE (owner_id) WHERE close_date IS NULL` | open cases by open date, descending |
-| `iw2x_cases_open_date_r` | `ON cases (open_date, case_id DESC) INCLUDE (owner_id) WHERE close_date IS NULL` | open cases by open date, ascending, ties by case number descending |
+| `iw2x_cases_open_date` | `ON cases (open_date NULLS FIRST, case_id) INCLUDE (owner_id) WHERE close_date IS NULL` | open cases by open date, descending, empty dates last |
+| `iw2x_cases_open_date_r` | `ON cases (open_date NULLS FIRST, case_id DESC) INCLUDE (owner_id) WHERE close_date IS NULL` | open cases by open date, ascending, empty dates first, ties by case number descending |
 | `iw2x_cases_all_date`, `iw2x_cases_all_date_r` | the last two without `WHERE` | all cases by open date |
 | `iw2x_case_tasks_case` | `ON case_tasks (task_case_id) INCLUDE (task_status_id)` | the page's tasks and the sort by tasks |
 
@@ -506,42 +516,74 @@ renderer. Each start finds the broker up and no task left queued by an earlier s
 
 ### 9.5 `check-scale.py` and `.github/workflows/scale.yml` (P1)
 
-Run by hand (`workflow_dispatch`, never on a push), and locally the same way:
-`check-scale.py <image> --control <image>` builds the databases once and runs on both images;
-either image may be left out.
+Run by hand (`workflow_dispatch`, never on a push, on the image of the commit, the control, or
+both), and locally the same way: `check-scale.py <image> --control <image>` builds the databases
+once and runs on both images; either image may be left out. Its checks R1 to R7 are the order's
+§5.1 to §5.7, worded in the script's docstring as the README will word them (Z21).
 
 - It builds both databases of the order's §5 from nothing: the stock database image in a
-  container with 1 GiB of memory and no swap, its schema made by the image's post-init, then
-  the rows by `generate_series` in SQL, then `ANALYZE` and no `VACUUM` (O10): the image's start
-  vacuums the four tables of §4.6, and the order's §5 is measured from its ready line. Case n
-  of N opens ⌊(N − n) · 730 / N⌋ + 1 days before the build. No container has a network outside
-  the run's own during the run.
-- A client container on the app's network calls the app's port with the API keys of the six
-  users and times each request from its sending to the last byte of its answer, three discarded
-  runs, then 20 (C1). For a request of the Overview, a run's page time is the client's time less
-  that answer's `count;dur`: the median of the 20 differences is the page's time of the order's
-  §5.1 and §5.2, the median of `count;dur` the counts' time of §5.3, and the median of the
-  client's times that of §5.4 and §5.5. A request within a case has the client's time alone.
-  Each request of the Overview goes as the page sends it (W1): with the counts for the first
-  draw and after a change of the switch, the search or a filter, with `counts=false` for a draw
-  that changes only the page, its size or the order; a draw without the counts has no
-  `count;dur`, so its client's time is its page's time.
+  container with 1 GiB of memory and no swap, its schema made by the post-init of the first
+  image given, users 2 to 6 service accounts made through IRIS's API, then the rows by
+  `generate_series` in SQL, then `ANALYZE` and no `VACUUM` (O10): the image's start vacuums the
+  four tables of §4.6, and the order's §5 is measured from its ready line. Case n of N opens
+  ⌊(N − n) · 730 / N⌋ + 1 days before the build. The descriptions and the custom attributes are
+  random, so stored at their size: the reference database takes 7.65 GB. The containers share a
+  network of their own with no way out.
+- A client container in the stock base image, on that network, calls the app's port with the API
+  keys of the six users and times each request from its sending to the last byte of its answer,
+  three discarded runs, then 20 (C1). For a request of the Overview, a run's page time is the
+  client's time less that answer's `count;dur`: the median of the 20 differences is the page's
+  time of the order's §5.1 and §5.2, the median of `count;dur` the counts' time of §5.3, and the
+  median of the client's times that of §5.4 and §5.5. A request within a case has the client's
+  time alone. Each request of the Overview goes as the page sends it (W1): with the counts for
+  the first draw and after a change of the switch, the search or a filter, with `counts=false`
+  for a draw that changes only the page, its size or the order; a draw without the counts has no
+  `count;dur`, so its client's time is its page's time. Each answer of R1 must carry a full page
+  and the count the rules of the order's §5 give.
 - **Memory** (P1): the app container's cgroup memory, on an app container started for the
   requests of §5.1. Its level is `memory.current` when the app first answers, and `memory.peak`
   is read then too. If `memory.peak` after the requests is higher, the rise is that peak less
   the level; if not, the start set the peak, and the rise is the highest `memory.current`
   sampled every 100 ms while the requests run, less the level, and the result says it was
   sampled.
-- **Asserted** on the image: §5.1, with the counts apart, and §5.6. Each query's case-id lists
-  and rows are checked in an untimed pass with `auto_explain`.
-- **Shown** on `--control`: on `2.4.29-3`, whose one request to `/overview/filter` stands for
-  the pages, §5.1 and §5.6 fail; a request is cut once it has failed, and the app container,
-  under a memory limit, is stopped.
+- **Asserted** on the image: R1, with the counts apart, and R6. R6's queries are read in an
+  untimed pass with `auto_explain`, from the ready line on: no list of more case ids than a page,
+  and no query that returns more rows than a page of cases with three tags and three tasks each.
+- **Shown** on `--control`: on `2.4.29-3`, whose one request `GET /overview/filter` stands for
+  every page, R1 and R6 fail. Its requests run in R1's order. One longer than 30 seconds on
+  100,000 cases is cut there and not run on the reference database; there a request is cut once
+  it has taken longer than R1 allows, a discarded run allowed 30 seconds; the app restarts after
+  a cut. Its memory is the rise within 120 seconds of `GET /overview/filter` by user 1, the app
+  under a limit of 2 GiB, which stops it there; its queries are read until the first that R6
+  forbids. On 100,000 cases that request takes 342 seconds, so the method of 20 runs cannot run
+  on it.
 - **Recorded**: the times of §5.2 to §5.5; how long the indexes take to build and the tables to
   vacuum on the reference database; a start on it without the indexes; a start after an
-  interrupted build; how long a cheap request of another user waits during the slowest Overview
-  request; after a tenth more cases, when the image's next vacuum came and how long it took.
+  interrupted build; how long a cheap request of another user waits during the slowest request of
+  R2 to R5; after a tenth more cases, when the image's next vacuum came and how long it took.
 - The last result goes into this file and, after the release, into the README.
+
+**Step 2's result**, on this repository's development machine (4 threads, 16 GB):
+
+- `check-scale.py --control 2.4.29-3`: the databases built in 83 s (0.78 GB) and 833 s
+  (7.65 GB); R1 and R6 fail. R1: on the reference database the summaries of users 1 and 6 take
+  longer than the 80 and 78 ms R1 allows them, and user 6's Overview switched off longer than its
+  4.5 s; the Overview of user 1 either way, and user 6's switched on, take longer than 30 seconds
+  on 100,000 cases. R6: the memory rose 455 MB within 120 seconds on the reference database and
+  171 MB on 100,000 cases, where 206 MB are allowed; IRIS's query of the user's access returned
+  100,000 and 1,000,000 rows.
+- The queries of §4.5 as planned (Z20), timed in PostgreSQL from a client in the database's
+  network, three discarded runs, then the median of 20, on databases built by the same rules with
+  the eight indexes of §4.6 and the four tables vacuumed: every page of R1 within 1.3 ms of its
+  time on 100,000 cases (2.1 to 15.8 ms on the reference database), the access check of a summary
+  0.3 ms; R2 174 ms, 425 ms switched on; R3 125 to 448 ms, 307 to 1,020 ms switched on; R4 at
+  most 899 ms (the tag `all`), R5 at most 2.4 s (Open date's filter with no match). Built
+  plainly, the eight indexes took 107 s on the reference database, and the throttled vacuum of
+  `cases` 411 s.
+- Before Z19 the first page by open date took 23 ms on 100,000 cases, a sort of every case;
+  before Z20 the count of `word-77` switched on took 723 ms on 100,000 cases, the planner driving
+  the count from the access rows. With JIT the heaviest queries took up to 0.4 s longer or 60 ms
+  less; PostgreSQL turns it on by a query's estimated cost, which grows with the cases.
 
 ### 9.6 The checks of today
 
