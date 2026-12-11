@@ -32,7 +32,9 @@ consumer's points in a query. Round 01 is the order with `reply-01`, round 02 `q
 `reply-02`, round 03 `query-03` with `reply-03`, round 04 `query-04` with `reply-04`, round 05
 `query-05` with `reply-05`, round 06 `query-06` with `reply-06`, round 07 `query-07` and the
 owner's go, round 08 `reply-08`, which ends step 1, round 09 `query-09`, which accepts step 1,
-with `reply-09`, and round 10 `reply-10`, which ends step 2.
+with `reply-09`, round 10 `reply-10`, which ends step 2, round 11 `query-11`, which accepts it,
+with `reply-11`, and rounds 12 to 14, `query-12` to `query-14` with `reply-12` to `reply-14`,
+which settle the vacuum's mark before step 3.
 
 | ID | Decision | Status | Round |
 |---|---|---|---|
@@ -63,7 +65,7 @@ with `reply-09`, and round 10 `reply-10`, which ends step 2.
 | C7 | K13 runs the database as §9.5 does: the stock image with its settings, 1 GiB, no swap | agreed | 02 |
 | O10 | After its rows are inserted, the reference database is analyzed and never vacuumed, and neither scale test vacuums it; the database of 100,000 cases likewise. This adds to the order's §5 | agreed (owner) | 04 |
 | O11 | The image keeps the visibility map of the tables its queries answer from: on a database no one has vacuumed, the order's §5 holds from the ready line on, and while the image runs it vacuums those tables again on its own, so that §5 goes on holding as they grow. This adds to the order's §8.1; a `VACUUM` is not a change of the database in the sense of O3 | agreed (owner) | 04 |
-| Z17 | O11 by the thread of the index build: `cases`, `user_case_effective_access`, `case_tags` and `case_tasks` vacuumed at each start before the ready line, and again once 1,000 rows plus a twentieth of a table's rows have changed since its last run, checked every 60 seconds; throttled as autovacuum is; each run logged; the added file `indexes.py` becomes `maintenance.py` (§4.6, §8) | agreed | 05 |
+| Z17 | O11 by the thread of the index build: `cases`, `user_case_effective_access`, `case_tags` and `case_tasks` vacuumed at each start before the ready line, and again once 1,000 rows plus a twentieth of a table's rows have changed since its last run, checked every 60 seconds; throttled as autovacuum is; each run logged; the added file `indexes.py` becomes `maintenance.py` (§4.6, §8) | agreed; its mark superseded by O13 and W2 | 05 |
 | C8 | The page sends `counts=false` only while it holds numbers that an answer counted for the current switch, search and filters; a counting draw that fails or is overtaken leaves the next draw to count (§4.7, A15) | agreed | 05 |
 | C9 | After the ready line, a check or a `VACUUM` that fails is logged, the thread goes on, and the table is tried again at a later check; a counter lower than the one remembered, after a statistics reset, has its table vacuumed at that check (§4.6, I12, I13) | agreed | 06 |
 | C10 | After a start that ends `not ready` because a vacuum failed, the checks go on, the next one takes that table again, and the ready line comes once all four tables are vacuumed and all eight indexes valid; an index that failed waits for the next start (§4.6) | agreed | 06 |
@@ -71,9 +73,16 @@ with `reply-09`, and round 10 `reply-10`, which ends step 2.
 | Z18 | The tests as step 1 left them (§9.3, §9.4): A2 and A12 hold on 2.4.29-3 too and are `[same]`; A2, A3 and A13 judge the rows the table lists, A3 also pages of ten; the summary changes on the server are made in the database; a worker takes a task through IrisCheck, each start with the broker up and its queue empty; I2 leaves the way backs to I3 and I6; I8 ends the build's connection with the app; I10 and I11 read the visibility map after an `ANALYZE`, every table with pages | agreed | 09 |
 | C11 | A4 also finds a case by a word that only a hidden column holds, such as a customer's name with Customer hidden; not by a case number, which a title IRIS saves holds too (§3, §9.3); in step 3 | agreed | 09 |
 | C12 | A8 keeps the quick view's text of a case on `--old` and compares it on the image, the relative time apart, as A7 compares the cells (§9.3); in step 3 | agreed | 09 |
-| Z19 | The four date indexes on `open_date NULLS FIRST`, so that Open date's orders of §4.3, empty values first ascending and last descending, are an index's scan either way (§4.6) | open | 10 |
-| Z20 | The queries as step 2 timed them: a count reads the cases the user may see first, then tests the search and the filters on them; a case's tags are probed only once a tag matches; Title reads `#` and the number only where that can decide; a draw's transaction sets `jit` off (§4.5) | open | 10 |
-| Z21 | `check-scale.py` as step 2 built it, its checks R1 to R7 the order's §5.1 to §5.7; users 2 to 6 service accounts made through IRIS's API; random descriptions and custom attributes; each answer of R1 checked for its page and its count; `--control` cut and bounded as §9.5 says (§9.5) | open | 10 |
+| Z19 | The four date indexes on `open_date NULLS FIRST`, so that Open date's orders of §4.3, empty values first ascending and last descending, are an index's scan either way (§4.6) | agreed | 11 |
+| Z20 | The queries as step 2 timed them: a count reads the cases the user may see first, then tests the search and the filters on them; a case's tags are probed only once a tag matches; Title reads `#` and the number only where that can decide; a draw's transaction sets `jit` off (§4.5) | agreed | 11 |
+| Z21 | `check-scale.py` as step 2 built it, its checks R1 to R7 the order's §5.1 to §5.7; users 2 to 6 service accounts made through IRIS's API; random descriptions and custom attributes; each answer of R1 checked for its page and its count; `--control` cut and bounded as §9.5 says (§9.5) | agreed | 11 |
+| C13 | On `--control` R1 fails by time alone: a request that answered 200 on 100,000 cases and then took longer than R1 allows on the reference database; an answer other than 200, or a connection lost otherwise than by the cut, stops the run as broken, on either image (§9.5) | agreed | 11 |
+| C14 | R6's pass on the image fails unless it has read the plans of the requests it sent, and its line says how many (§9.5) | agreed | 11 |
+| C15 | On the reference database a run of `--control` is cut at 30 seconds, as a discarded one is, and a request that ends within them shows its median against R1's allowance (§9.5) | agreed | 11 |
+| C16 | The image's `memory.peak` is read again just before R1's requests, so that a peak of the start's build and vacuum is not taken for their rise (§9.5) | agreed | 11 |
+| O13 | The vacuum's mark changes before step 3: the image vacuums a table soon after it changes, not once a twentieth of its rows have changed. Passed on by the consumer in `query-12` | agreed (owner) | 12 |
+| W2 | The mark: 1,000 rows inserted, updated or deleted in a table since its last run, the same for each of the four tables, with no time (§4.6) | agreed (owner) | 14 |
+| Z22 | `check-scale.py` records the state just under the mark: 999 rows changed in each table, in `cases` closed cases on pages that hold an open one, then a checkpoint; R2 and R3 by the method, and three cold samples of three draws, each after a run by the method, beside the same on the vacuumed database; then one row more and the run it brings (§9.5) | open | 14 |
 
 ## 3. What IRIS 2.4.29 does
 
@@ -287,11 +296,11 @@ answer from: `cases`, `user_case_effective_access`, `case_tags` and `case_tasks`
   line. The first `VACUUM` of a table no one has vacuumed reads all of it, its TOAST table
   included; a later one skips the pages already marked.
 - Then it checks every 60 seconds, and vacuums a table again once the rows inserted, updated or
-  deleted in it since its last run reach 1,000 plus a twentieth of the rows it had then, as the
-  counters of `pg_stat_user_tables` count them; `relpages` and `relallvisible` in `pg_class`
-  change only when `VACUUM` or `ANALYZE` writes them. A test brings a run forward by changing
-  that many rows: a tenth more cases, by the rules of the order's §5, passes the mark of all four
-  tables, and the run starts within 60 seconds, without a restart.
+  deleted in it since its last run reach 1,000 (W2), whatever the table's size, as the counters
+  of `pg_stat_user_tables` count them; `relpages` and `relallvisible` in `pg_class` change only
+  when `VACUUM` or `ANALYZE` writes them. With 999 rows changed in each table, no run comes; one
+  row more brings a run within 60 seconds, without a restart. A tenth more cases, by the rules of
+  the order's §5, passes the mark of all four tables.
 - Each `VACUUM` runs with `vacuum_cost_delay` at 2 ms in the thread's session, the throttle
   PostgreSQL 12 gives autovacuum, so that it shares the disk with the requests as autovacuum
   does. It takes the lock `CREATE INDEX CONCURRENTLY` takes, so the thread runs one at a time,
@@ -509,7 +518,7 @@ renderer. Each start finds the broker up and no task left queued by an earlier s
 | I8 | new | The app stopped while a build waits, with the build's database connection, which outlives its client while it waits, leaves an index invalid; the next start logs it, builds it again, and all eight are valid |
 | I9 | new | A start with every index present builds none, vacuums the four tables and logs the ready line |
 | I10 | new | At the ready line, after an `ANALYZE`, which writes the marked pages into `pg_class` and marks none, `relallvisible` equals `relpages` for each of the four tables, none without pages |
-| I11 | new | Rows added by SQL past the mark of §4.6 in each of the four tables are followed, without a restart and within 120 seconds, by a run the log names for each, after which, read as in I10, `relallvisible` equals `relpages` again |
+| I11 | new | Rows added by SQL past the mark of §4.6, 1,100 in each of the four tables, are followed, without a restart and within 120 seconds, by a run the log names for each, after which, read as in I10, `relallvisible` equals `relpages` again |
 | I12 | new | A later run that the test makes wait on a lock and then cancels (`pg_cancel_backend`) is logged as an ERROR, and a later check vacuums the table, which the log names; the same once the test ends the thread's connection (`pg_terminate_backend`) (C9) |
 | I13 | new | After `pg_stat_reset()` the next check vacuums the four tables, and the log gives the reason (C9) |
 | I14 | new | A start whose vacuum the test cancels the same way ends with the WARNING `not ready`; a later check vacuums the table and logs the ready line, without a restart (C10) |
@@ -542,25 +551,30 @@ once and runs on both images; either image may be left out. Its checks R1 to R7 
   and the count the rules of the order's §5 give.
 - **Memory** (P1): the app container's cgroup memory, on an app container started for the
   requests of §5.1. Its level is `memory.current` when the app first answers, and `memory.peak`
-  is read then too. If `memory.peak` after the requests is higher, the rise is that peak less
-  the level; if not, the start set the peak, and the rise is the highest `memory.current`
+  is read just before the requests (C16). If `memory.peak` after the requests is higher, the rise
+  is that peak less the level; if not, the start or its upkeep set the peak, and the rise is the
+  highest `memory.current`
   sampled every 100 ms while the requests run, less the level, and the result says it was
   sampled.
 - **Asserted** on the image: R1, with the counts apart, and R6. R6's queries are read in an
   untimed pass with `auto_explain`, from the ready line on: no list of more case ids than a page,
   and no query that returns more rows than a page of cases with three tags and three tasks each.
+  The pass fails unless it has read the plans of the requests it sent, and its line says how many
+  (C14).
 - **Shown** on `--control`: on `2.4.29-3`, whose one request `GET /overview/filter` stands for
-  every page, R1 and R6 fail. Its requests run in R1's order. One longer than 30 seconds on
-  100,000 cases is cut there and not run on the reference database; there a request is cut once
-  it has taken longer than R1 allows, a discarded run allowed 30 seconds; the app restarts after
-  a cut. Its memory is the rise within 120 seconds of `GET /overview/filter` by user 1, the app
-  under a limit of 2 GiB, which stops it there; its queries are read until the first that R6
-  forbids. On 100,000 cases that request takes 342 seconds, so the method of 20 runs cannot run
-  on it.
+  every page, R1 and R6 fail, R1 by time alone (C13). Its requests run in R1's order. One longer
+  than 30 seconds on 100,000 cases is cut there and not run on the reference database; there
+  each run is cut at 30 seconds too, and a request that ends within them shows its median
+  against R1's allowance (C15); the app restarts after a cut. On either image, an answer other
+  than 200, or a connection lost otherwise than by the cut, stops the run as broken (C13). Its
+  memory is the rise within 120 seconds of `GET /overview/filter` by user 1, the app under a
+  limit of 2 GiB, which stops it there; its queries are read until the first that R6 forbids. On
+  100,000 cases that request takes 342 seconds, so the method of 20 runs cannot run on it.
 - **Recorded**: the times of §5.2 to §5.5; how long the indexes take to build and the tables to
   vacuum on the reference database; a start on it without the indexes; a start after an
   interrupted build; how long a cheap request of another user waits during the slowest request of
-  R2 to R5; after a tenth more cases, when the image's next vacuum came and how long it took.
+  R2 to R5; the state just under the mark (Z22); after a tenth more cases, when the image's next
+  vacuum came and how long it took.
 - The last result goes into this file and, after the release, into the README.
 
 **Step 2's result**, on this repository's development machine (4 threads, 16 GB):
@@ -573,13 +587,13 @@ once and runs on both images; either image may be left out. Its checks R1 to R7 
   171 MB on 100,000 cases, where 206 MB are allowed; IRIS's query of the user's access returned
   100,000 and 1,000,000 rows.
 - The queries of §4.5 as planned (Z20), timed in PostgreSQL from a client in the database's
-  network, three discarded runs, then the median of 20, on databases built by the same rules with
-  the eight indexes of §4.6 and the four tables vacuumed: every page of R1 within 1.3 ms of its
-  time on 100,000 cases (2.1 to 15.8 ms on the reference database), the access check of a summary
-  0.3 ms; R2 174 ms, 425 ms switched on; R3 125 to 448 ms, 307 to 1,020 ms switched on; R4 at
-  most 899 ms (the tag `all`), R5 at most 2.4 s (Open date's filter with no match). Built
-  plainly, the eight indexes took 107 s on the reference database, and the throttled vacuum of
-  `cases` 411 s.
+  network, three discarded runs, then the median of 20, on databases built by the same rules
+  with the eight indexes of §4.6 and the four tables vacuumed: every page of R1 within 1.3 ms of
+  its time on 100,000 cases (2.1 to 15.8 ms on the reference database), the access check of a
+  summary 0.3 ms; R2 174 ms, 425 ms switched on; R3, both counts of a draw, 125 to 649 ms, 307
+  to 1,547 ms switched on; R4 at most 899 ms (the tag `all`), R5 at most 2.4 s (Open date's
+  filter with no match). Built plainly, the eight indexes took 107 s on the reference database,
+  and the throttled vacuum of `cases` 411 s.
 - Before Z19 the first page by open date took 23 ms on 100,000 cases, a sort of every case;
   before Z20 the count of `word-77` switched on took 723 ms on 100,000 cases, the planner driving
   the count from the access rows. With JIT the heaviest queries took up to 0.4 s longer or 60 ms
