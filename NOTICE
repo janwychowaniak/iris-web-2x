@@ -3,7 +3,7 @@ iris-web-2x
 This image is DFIR-IRIS 2.4.29 (https://github.com/dfir-iris/iris-web, tag v2.4.29,
 commit 340ce04080806a83837b713d01ea70632ee2b3f7), Copyright (C) 2021 - Airbus
 CyberSecurity (SAS), licensed under the GNU Lesser General Public License, version 3 or
-later. It modifies twelve files of IRIS, under /iriswebapp in the image:
+later. It modifies seventeen files of IRIS and adds three, under /iriswebapp in the image:
 
 - app/iris_engine/module_handler/module_handler.py
   from dfir-iris/iris-backend commit 294ed4a19bf7cfe60c75f20cacdbc79d91ce6a9f
@@ -26,12 +26,30 @@ later. It modifies twelve files of IRIS, under /iriswebapp in the image:
 - app/blueprints/overview/templates/overview.html
 - app/static/assets/js/iris/overview.js
   this repository's own change: the Overview's column control and the choice it makes,
-  remembered in the browser
+  remembered in the browser; the table paged by the server, without SearchBuilder
+- app/views.py
+  this repository's own change: the Overview's routes registered, and the upkeep of its
+  indexes and tables started
+- app/models/models.py
+- app/datamgmt/manage/manage_tags_db.py
+  this repository's own change: a new tag inserted with ON CONFLICT DO NOTHING, and the
+  tag the database holds returned
+- app/blueprints/case/templates/case.html
+- app/static/assets/js/iris/case.summary.js
+  this repository's own change: the summary editor tells its own unchanged text from a
+  change, and after a conflict shows the description from the server
 - app/blueprints/case/templates/case_notes_v2.html
 - app/static/assets/js/iris/case.notes.js
   this repository's own change: the choice to show or hide a note's editor, one for
   every note, remembered in the browser
 
-The patches are in patches/ of https://github.com/janwychowaniak/iris-web-2x, which is
-licensed under LGPL-3.0-or-later. LICENSE carries the LGPL-3.0 text and COPYING the
-GPL-3.0 text it builds on.
+It adds, as this repository's own work:
+
+- app/iw2x/__init__.py
+- app/iw2x/overview.py
+- app/iw2x/maintenance.py
+  the Overview's routes and queries, and the upkeep of its indexes and tables
+
+The patches are in patches/ and the added files in added/ of
+https://github.com/janwychowaniak/iris-web-2x, which is licensed under LGPL-3.0-or-later.
+LICENSE carries the LGPL-3.0 text and COPYING the GPL-3.0 text it builds on.

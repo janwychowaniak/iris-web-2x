@@ -1,0 +1,27 @@
+--- a/app/views.py
++++ b/app/views.py
+@@ -68,10 +68,13 @@
+ from app.blueprints.statistics.statistics_routes import stats_blueprint
+ from app.models.authorization import User
+ from app.post_init import run_post_init
++from app.iw2x import maintenance as iw2x_maintenance
++from app.iw2x.overview import iw2x_overview_blueprint
+ 
+ 
+ app.register_blueprint(dashboard_blueprint)
+ app.register_blueprint(overview_blueprint)
++app.register_blueprint(iw2x_overview_blueprint)
+ app.register_blueprint(login_blueprint)
+ app.register_blueprint(profile_blueprint)
+ app.register_blueprint(search_blueprint)
+@@ -122,6 +125,10 @@
+     app.logger.exception(f"Post init failed. IRIS not started")
+     raise e
+ 
++# iris-web-2x: the Overview's indexes and the vacuum of its tables, kept by the process gunicorn
++# runs, in the background
++iw2x_maintenance.start()
++
+ 
+ # provide login manager with load_user callback
+ @lm.user_loader

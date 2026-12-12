@@ -15,6 +15,37 @@ The image Id is what a host compares after `docker load` of a release file. On
 Docker's default `overlay2` image store, it is the digest of the image's
 configuration, which the archive carries byte for byte (see the README).
 
+## 2.4.29-4 — YYYY-MM-DD
+
+`ghcr.io/janwychowaniak/iris-web-2x@sha256:<digest>`
+
+Image Id (configuration digest) `sha256:<image Id>`, after a pull and after `docker load` of
+the release file alike. Python <version>. Base
+`ghcr.io/dfir-iris/iriswebapp_app@sha256:d7d23026bdde593278075821d3abc8649fe28d618d5784cc9875bd7a3d05699b`.
+
+DFIR-IRIS 2.4.29 (ghcr.io/dfir-iris/iriswebapp_app@sha256:d7d23026bdde593278075821d3abc8649fe28d618d5784cc9875bd7a3d05699b) with:
+- the Celery worker's pool children drop the database session and connections inherited
+  from their parent: iris-backend 294ed4a1 and the tasks.py change of 9098c754;
+- the loggers that exist when IRIS's database migration configures logging at start stay
+  enabled, in the application and in the worker: among them Celery's, which log how each
+  task ended and the exception a signal handler raised;
+- IrisFacadeRenderer 0.2.0 built in: state by badge classes, ENVELOPE.md v1 only,
+  an unrecognised value shown as "?" without stopping the other tabs;
+- IrisWebHooks 1.0.9+jw.2 (fork) in place of 1.0.9;
+- the attribute tab buttons of IRIS's modals open their panes under its Bootstrap 4.6.2,
+  whatever the tab's name;
+- the Overview's columns, shown or hidden by each user and remembered in the browser, with
+  the defaults set by IW2X_OVERVIEW_COLUMNS;
+- a note's editor, shown or hidden as the user last left it and remembered in the browser,
+  with the default set by IW2X_NOTE_EDITOR;
+- the Overview paged by the server: one page of cases at a time, sorted, searched, filtered
+  and counted on indexes the image creates at start (iw2x_*) and on tables it keeps
+  vacuumed, each request stopped at 30 seconds;
+- requests that create the same new tag at the same time all succeed;
+- the summary editor tells its own unchanged text from a change for any text, and after a
+  conflict shows the description from the server;
+- the image version in labels, in /usr/share/doc/iris-web-2x/VERSION and in the start log.
+
 ## 2.4.29-3 — 2026-11-26
 
 `ghcr.io/janwychowaniak/iris-web-2x@sha256:763a267182a6cd466e9b355aefdd4022d6bacec19fb3133a7dbe87e6e7d846ca`

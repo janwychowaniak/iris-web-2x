@@ -1,7 +1,8 @@
 # iris-web-2x: the stock DFIR-IRIS 2.4.29 application image plus two upstream worker
 # fixes, fixes of its attribute tab buttons and of its loggers, the Overview's columns and
-# the notes editor chosen and remembered, IrisFacadeRenderer, the IrisWebHooks fork and the
-# image's own version (README.md).
+# the notes editor chosen and remembered, the Overview paged by the server on indexes the
+# image keeps, a new tag added twice at once, the summary editor's conflicts,
+# IrisFacadeRenderer, the IrisWebHooks fork and the image's own version (README.md).
 # Builds with the classic builder (DOCKER_BUILDKIT=0); scripts/build.sh passes the build
 # arguments.
 
@@ -49,6 +50,14 @@ RUN set -eu; \
     done; \
     sha256sum -c "$b/patches/patched.sha256"; \
     test "$(stat -c '%a %U:%G' iris-entrypoint.sh)" = "755 root:root"; \
+    # The files the change adds: none in the base, each installed mode 644, owner root.
+    test ! -e app/iw2x; \
+    install -d -m 0755 -o root -g root app/iw2x; \
+    while read -r sum f; do \
+        test ! -e "$f"; \
+        install -m 0644 -o root -g root "$b/added/$f" "$f"; \
+    done < "$b/patches/added.sha256"; \
+    sha256sum -c "$b/patches/added.sha256"; \
     \
     # Parts B and C: each package is built into a wheel with the venv's own setuptools and
     # installed with its dist-info; pip fetches nothing and compiles the package's bytecode.

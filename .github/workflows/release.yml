@@ -11,7 +11,7 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 180
     permissions:
       contents: read
       packages: write
@@ -56,6 +56,14 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/ui"
           "$RUNNER_TEMP/ui/bin/pip" install --quiet --require-hashes --no-deps -r scripts/check-ui-requirements.txt
           "$RUNNER_TEMP/ui/bin/python" -I scripts/check-ui.py "$IMAGE:$(cat VERSION)" --old "$PREVIOUS"
+
+      # The controls on 2.4.29-3 run in CI only.
+      - name: The paging, tags and summary test and the start test, with the swap from 2.4.29-3 and back, before the push
+        env:
+          PREVIOUS_3: ghcr.io/janwychowaniak/iris-web-2x@sha256:763a267182a6cd466e9b355aefdd4022d6bacec19fb3133a7dbe87e6e7d846ca
+        run: |
+          "$RUNNER_TEMP/ui/bin/python" -I scripts/check-app.py "$IMAGE:$(cat VERSION)" --old "$PREVIOUS_3"
+          python3 -I scripts/check-start.py "$IMAGE:$(cat VERSION)" --old "$PREVIOUS_3"
 
       # Login only after the build and the checks, so the registry credential exists for the
       # push alone. The step summary is the first record of the digest and the image Id (the

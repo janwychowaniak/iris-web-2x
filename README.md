@@ -3,7 +3,7 @@
 DFIR-IRIS 2.4.29 with two upstream worker fixes backported and two modules built in.
 
 `ghcr.io/janwychowaniak/iris-web-2x:2.4.29-N` is the stock DFIR-IRIS application image,
-`ghcr.io/dfir-iris/iriswebapp_app:v2.4.29`, plus seven things and nothing else:
+`ghcr.io/dfir-iris/iriswebapp_app:v2.4.29`, plus ten things and nothing else:
 
 - two fixes for the Celery worker, taken from the IRIS 3.x backend;
 - a fix of 2.4.29's attribute tab buttons, which open nothing under its own Bootstrap;
@@ -11,6 +11,12 @@ DFIR-IRIS 2.4.29 with two upstream worker fixes backported and two modules built
   moment, Celery's and gunicorn's among them;
 - the Overview's columns and a note's editor, shown or hidden by each user and remembered in
   the browser, with the defaults set by the deployment;
+- the Overview paged by the server: one page of cases at a time, sorted, searched, filtered
+  and counted by the server, on indexes the image creates at start and on tables it keeps
+  vacuumed;
+- requests that create the same new tag at the same time all succeed;
+- the summary editor tells its own unchanged text from a change for any text, and after a
+  conflict shows the description from the server;
 - the IrisFacadeRenderer module 0.2.0, built from this repository;
 - a fork of the IrisWebHooks module, `1.0.9+jw.2`, in place of the stock 1.0.9;
 - the image's own version, in labels, in a file and in the start log.
@@ -36,8 +42,10 @@ the stock image stay open on 2.4.29:
 
 ## The changes to IRIS
 
-Twelve files of IRIS change; each patch is in [`patches/`](patches), and the build checks
-every file's sha256 before and after patching.
+Seventeen files of IRIS change and three are added. Each patch is in [`patches/`](patches)
+and each added file in [`added/`](added), at its path under `/iriswebapp`; the build checks
+every patched file's sha256 before and after patching, that the base has none of the added
+files, and each added file's sha256 (`patches/added.sha256`).
 
 | File, under `/iriswebapp` | Change | Origin |
 |---|---|---|
@@ -47,7 +55,11 @@ every file's sha256 before and after patching.
 | `app/templates/modals/modal_attributes_nav.html`, `app/blueprints/manage/templates/modal_case_info_from_case.html`, `app/blueprints/manage/templates/modal_add_case.html` | each attribute tab button names its pane in a `data-target` (below) | this repository |
 | `app/alembic/env.py` | its `fileConfig` call passes `disable_existing_loggers=False`, so the loggers that exist when the migration configures logging stay enabled (below) | this repository |
 | `app/configuration.py` | reads `IW2X_OVERVIEW_COLUMNS` and `IW2X_NOTE_EDITOR` at start; the app's start log names the defaults in effect | this repository |
-| `app/blueprints/overview/templates/overview.html`, `app/static/assets/js/iris/overview.js` | the Overview's column control and the choice it makes | this repository |
+| `app/blueprints/overview/templates/overview.html`, `app/static/assets/js/iris/overview.js` | the Overview's column control and the choice it makes; the table paged by the server, without SearchBuilder (below) | this repository |
+| `app/views.py` | registers the Overview's routes and starts the upkeep of its indexes and tables | this repository |
+| `app/models/models.py`, `app/datamgmt/manage/manage_tags_db.py` | a new tag inserted with `ON CONFLICT DO NOTHING`, the tag the database holds returned (below) | this repository |
+| `app/blueprints/case/templates/case.html`, `app/static/assets/js/iris/case.summary.js` | the summary editor's conflicts (below) | this repository |
+| `app/iw2x/__init__.py`, `app/iw2x/overview.py`, `app/iw2x/maintenance.py` (added) | the Overview's routes and queries, and the upkeep of its indexes and tables (below) | this repository |
 | `app/blueprints/case/templates/case_notes_v2.html`, `app/static/assets/js/iris/case.notes.js` | the choice to show or hide a note's editor, one for every note | this repository |
 
 The two worker patches carry upstream's added and removed lines byte for byte, written
@@ -82,12 +94,12 @@ is never scheduled at start. The image leaves it as it is.
 
 ## The Overview's columns and the notes editor
 
-**The Overview.** A button with the column visibility icon, titled `Toggle columns`, under
-`Add filter`, opens a menu of the table's columns but Title, which carries the case's link and
+**The Overview.** A button with the column visibility icon, titled `Toggle columns`, opens a
+menu of the table's columns but Title, which carries the case's link and
 its quick view and stays shown. A check marks each column shown, and each entry shows or hides
 its column; the last one, `Default columns`, brings back the defaults and forgets the choice. A column shown later comes with its filter
-field; hiding a column empties its field and clears its filter, while SearchBuilder's criteria
-stay as they are. Export, Copy and row selection stay absent, as in 2.4.29.
+field; hiding a column empties its field and clears its filter. Export, Copy and row
+selection stay absent, as in 2.4.29.
 
 **The notes editor.** The round button beside `Save note` shows or hides a note's editor, as
 in 2.4.29, and the choice now holds for every note: a note opens with its editor as the user
@@ -135,8 +147,9 @@ unusable value; the worker loads the same configuration and logs neither:
 ```
 
 **The swap and the way back.** The stock nginx lets a browser keep `/static` for a year
-without asking again, so the pages name the two patched scripts with a version
-(`overview.js?v=2.4.29-3`, `case.notes.js?v=2.4.29-3`): a browser that used an earlier image
+without asking again, so the pages name the patched scripts with a version
+(`overview.js?v=2.4.29-4`, `case.notes.js?v=2.4.29-3`, `case.summary.js?v=2.4.29-4`): a
+browser that used an earlier image
 loads them at once, and after a way back it takes the earlier image's scripts from its cache
 or from that image. The choices stay in the browser, unused by an earlier image, and apply
 again after a later swap.
@@ -196,6 +209,142 @@ that commit. The stock wheel stays in `/iriswebapp/dependencies/`.
 On a fresh database IRIS registers the module itself, disabled, as one of its default
 modules, and stores `1.0.9+jw.2`; a database that registered 1.0.9 keeps showing 1.0.9.
 
+## The Overview paged by the server
+
+The Overview's table asks the server for one page of cases at a time, in the page sizes of
+2.4.29, 10, 25, 50 and 100, with 25 by default. The server sorts, searches, filters and counts,
+so the cost of a page stops depending on how many cases the database holds. The columns, their
+rendering, the column control and its defaults stay as above.
+
+- **Which cases.** A user sees the cases that have an owner and at least one access row of the
+  user whose level is not `deny_all`, each once; with `Show closed cases` off, only those
+  without a close date. The quick view follows the same rule.
+- **The order.** The newest case first: Title, descending, whose key is the case number. A
+  header sorts by its column's key in either direction, one column at a time; Tags does not
+  sort. Names are folded by PostgreSQL's `lower()` and compared by code point, Open since by the
+  days open, Tasks by the share of done tasks among open and done ones. Empty and missing
+  values come first in ascending order and last in descending; ties go by case number,
+  descending, so pages neither overlap nor skip a case.
+- **The search and the filters.** The search box splits its text into words as DataTables'
+  smart search does; a case matches when each word occurs, letter case folded, in the text of
+  at least one of its columns, shown or hidden. Tasks is not searched, as in 2.4.29 with any
+  case without tasks. A column's filter matches the text typed, taken literally; on Tags, a tag
+  equal to it. Both send their request 400 ms after the last change.
+- **The numbers.** The information line keeps both numbers of 2.4.29. The page holds them while
+  the switch, the search and the filters stay as they are, and asks for the page alone; a
+  change of these, and Refresh, count again.
+- **Errors.** An error shows in the table's body as `The cases could not be loaded: <message>`,
+  never as a dialog, and the next request runs as usual.
+
+**The routes.** Both are under IRIS's API authentication, as `/overview/filter`, which keeps its
+2.4.29 behaviour for its other clients.
+
+- `GET /overview/cases` answers one page: `show_closed` (`true` for all cases), `start`,
+  `length` (10, 25, 50 or 100), `order` (a column's identifier, as in the table above, but
+  `tags`), `dir` (`asc` or `desc`), `search`, `filter_<identifier>` (every column but `tasks`),
+  `counts` (`false` for the page alone) and `draw`, echoed. Its `data` holds `draw`,
+  `recordsFiltered`, `recordsTotal` and `data`, the page's rows; its `Server-Timing` header the
+  milliseconds of the page and of the counts (`page;dur=…, count;dur=…`).
+- `GET /overview/cases/<case_id>` answers the quick view of one case, and 404 for a case the
+  user may not see.
+- A value the table does not allow answers 400, as does a search or a filter that holds a NUL
+  character. The queries of one request share 30 seconds; a request that runs longer is stopped
+  and answers 503, `The request ran longer than 30 seconds and was stopped.`
+
+**The indexes.** The image creates eight indexes, none unique, outside IRIS's migrations, each
+named `iw2x_…`. The database changes by nothing else.
+
+| Index | Definition |
+|---|---|
+| `iw2x_ucea_user_case` | `ON user_case_effective_access (user_id, case_id) INCLUDE (access_level)` |
+| `iw2x_cases_open` | `ON cases (case_id) INCLUDE (owner_id, client_id, name, state_id, review_status_id, status_id, severity_id, classification_id, open_date) WHERE close_date IS NULL` |
+| `iw2x_cases_all` | the same, without `WHERE` |
+| `iw2x_cases_open_date` | `ON cases (open_date NULLS FIRST, case_id) INCLUDE (owner_id) WHERE close_date IS NULL` |
+| `iw2x_cases_open_date_r` | `ON cases (open_date NULLS FIRST, case_id DESC) INCLUDE (owner_id) WHERE close_date IS NULL` |
+| `iw2x_cases_all_date`, `iw2x_cases_all_date_r` | the last two, without `WHERE` |
+| `iw2x_case_tasks_case` | `ON case_tasks (task_case_id) INCLUDE (task_status_id)` |
+
+They go with:
+
+```sql
+DROP INDEX CONCURRENTLY IF EXISTS iw2x_ucea_user_case;
+DROP INDEX CONCURRENTLY IF EXISTS iw2x_cases_open;
+DROP INDEX CONCURRENTLY IF EXISTS iw2x_cases_all;
+DROP INDEX CONCURRENTLY IF EXISTS iw2x_cases_open_date;
+DROP INDEX CONCURRENTLY IF EXISTS iw2x_cases_open_date_r;
+DROP INDEX CONCURRENTLY IF EXISTS iw2x_cases_all_date;
+DROP INDEX CONCURRENTLY IF EXISTS iw2x_cases_all_date_r;
+DROP INDEX CONCURRENTLY IF EXISTS iw2x_case_tasks_case;
+```
+
+**The upkeep.** After post-init, the app's gunicorn worker starts one background thread with a
+database connection of its own; the Celery worker builds nothing. Under a PostgreSQL advisory
+lock, so that one process does it at a time, the thread keeps each valid index, builds a
+missing one again, drops and builds again one an interrupted build left invalid, each with
+`CREATE INDEX CONCURRENTLY`, which blocks no read or write. It then vacuums the four tables the
+Overview's queries answer from, `cases`, `user_case_effective_access`, `case_tags` and
+`case_tasks`, so that the queries answer from the indexes alone, and only then logs the ready
+line. Until then the Overview answers as it would without them. Then it checks every 60
+seconds and vacuums a table again once 1,000 of its rows have been inserted, updated or
+deleted since its last run began, whatever the table's size, so that the rows changed while a
+run lasts count toward the next one. Each `VACUUM` is throttled as autovacuum is. A table the
+app's role does not own is neither indexed nor vacuumed, and the log says so: the start ends
+`not ready`, naming the table, and once the table is the role's own, the next start takes it;
+no check does. In a stock deployment the role owns all four. The app's log:
+
+```
+… :: INFO :: maintenance :: begin :: iris-web-2x: building index iw2x_ucea_user_case
+… :: INFO :: maintenance :: begin :: iris-web-2x: index iw2x_ucea_user_case built in 41.2 s
+… :: WARNING :: maintenance :: begin :: iris-web-2x: index iw2x_cases_all was left invalid by an interrupted build; building it again
+… :: INFO :: maintenance :: vacuum :: iris-web-2x: vacuuming cases
+… :: INFO :: maintenance :: vacuum :: iris-web-2x: cases vacuumed in 212.4 s
+… :: INFO :: maintenance :: report :: iris-web-2x: ready: 8 of 8 indexes, 3 built at this start; 4 of 4 tables vacuumed; in 310.5 s
+… :: INFO :: maintenance :: vacuum :: iris-web-2x: vacuuming case_tags: 1000 rows changed since its last run
+… :: ERROR :: maintenance :: vacuum :: iris-web-2x: vacuuming case_tasks failed (…); a later check tries again
+… :: WARNING :: maintenance :: report :: iris-web-2x: not ready: 7 of 8 indexes; 4 of 4 tables vacuumed; the next start tries again
+```
+
+A failed build waits for the next start; a failed vacuum, for a later check. The first start
+on a large database reads every table to build and vacuum: on the reference database of the
+scale test (below), a million cases, it takes minutes.
+
+**The database's ctype.** Letter case is folded by PostgreSQL's `lower()` under the database's
+`LC_CTYPE`: the stock database's `en_US.utf8` folds every letter, a database created with `C`
+folds ASCII letters alone. Names compare by code point (`COLLATE "C"`) whatever the database's
+collation, as 2.4.29's table compared them in the browser.
+
+**The swap and the way back.** The image swaps in under a database of an earlier release or of
+the stock 2.4.29 without a migration, and builds its indexes at its first start; an earlier
+image ignores them and keeps them current with its writes.
+
+**The scale test.** `scripts/check-scale.py` builds a database of 100,000 cases and a reference
+database of 1,000,000, each in the stock database under 1 GiB of memory, and checks that a page
+of the Overview and a request within a case take no longer on the reference database than 1.2
+times their time on 100,000 cases, or 30 ms more, and that the app's memory rises no more than
+that; its docstring has the requirements, R1 to R7.
+
+## A new tag added twice at once
+
+In 2.4.29, two requests that create the same new tag at the same time race on the unique title,
+and the loser fails; a case's update answers 400. `Tags.save()` now inserts an absent tag with
+`INSERT … ON CONFLICT (tag_title) DO NOTHING` and returns the tag the database holds, so both
+requests succeed and link the one tag; `add_db_tag`, which the schemas of alerts, IOCs, assets,
+events and tasks call, returns it too. Every path that creates tags goes through the two. Two
+requests that change the tags of one case at once still race on that case's links, as in 2.4.29.
+
+## The summary editor
+
+In 2.4.29, the summary editor compares the CRC-32 of its text, computed in the browser over the
+low byte of each UTF-16 code unit, with the server's, computed over the UTF-8 bytes; for a text
+outside ASCII the two never agree, so every sync posts the text back and logs an update, and a
+change on the server becomes a conflict. On a conflict it sets the editor to a field the answer
+does not carry, which leaves it empty. The editor now keeps the text it last loaded or saved,
+as Ace gives it back, and a local change is a difference from it; the server's CRC-32 is
+compared with the server's alone. A sync with no local change posts nothing, and takes a change
+on the server without a conflict; a real conflict shows the message of 2.4.29, copies the local
+text to the clipboard, then shows the server's description. After either, the badge reads
+`Changes saved`.
+
 ## Using it with the upstream compose
 
 The upstream compose of 2.4.29 runs the app and the worker from the same two variables.
@@ -203,7 +352,7 @@ In its `.env`, set the first and add the second, which `.env.model` does not hav
 
 ```
 APP_IMAGE_NAME=ghcr.io/janwychowaniak/iris-web-2x
-APP_IMAGE_TAG=2.4.29-3
+APP_IMAGE_TAG=2.4.29-4
 ```
 
 and recreate the containers with `docker compose up -d`. nginx and the database stay
@@ -221,7 +370,7 @@ stock image.
   the commit it was built from, `.base.digest` the stock image's digest:
 
   ```bash
-  docker image inspect --format '{{json .Config.Labels}}' ghcr.io/janwychowaniak/iris-web-2x:2.4.29-3
+  docker image inspect --format '{{json .Config.Labels}}' ghcr.io/janwychowaniak/iris-web-2x:2.4.29-4
   ```
 
 - **The start log:** in both the app's and the worker's log, the entrypoint names the image,
@@ -230,7 +379,7 @@ stock image.
   come before it.
 
   ```
-  iris-web-2x 2.4.29-3 (DFIR-IRIS v2.4.29)
+  iris-web-2x 2.4.29-4 (DFIR-IRIS v2.4.29)
   ```
 
 - **The file:** `/usr/share/doc/iris-web-2x/VERSION`.
@@ -242,9 +391,9 @@ Every release on GitHub carries the published image as a file,
 `iris-web-2x-<version>.tar.gz.sha256` beside it. On the target host:
 
 ```bash
-sha256sum -c iris-web-2x-2.4.29-3.tar.gz.sha256
-docker load -i iris-web-2x-2.4.29-3.tar.gz
-docker image inspect --format '{{.Id}}' ghcr.io/janwychowaniak/iris-web-2x:2.4.29-3
+sha256sum -c iris-web-2x-2.4.29-4.tar.gz.sha256
+docker load -i iris-web-2x-2.4.29-4.tar.gz
+docker image inspect --format '{{.Id}}' ghcr.io/janwychowaniak/iris-web-2x:2.4.29-4
 ```
 
 The last line must print the image Id (configuration digest) that
@@ -258,11 +407,11 @@ The same Id can be checked without Docker: the archive's `manifest.json` names t
 configuration blob, and that blob's SHA-256 is the Id.
 
 ```bash
-config=$(tar -xzOf iris-web-2x-2.4.29-3.tar.gz manifest.json | grep -o '"Config":"[^"]*"' | cut -d'"' -f4)
-tar -xzOf iris-web-2x-2.4.29-3.tar.gz "$config" | sha256sum   # the Id, without "sha256:"
+config=$(tar -xzOf iris-web-2x-2.4.29-4.tar.gz manifest.json | grep -o '"Config":"[^"]*"' | cut -d'"' -f4)
+tar -xzOf iris-web-2x-2.4.29-4.tar.gz "$config" | sha256sum   # the Id, without "sha256:"
 ```
 
-The archive loads under `ghcr.io/janwychowaniak/iris-web-2x:2.4.29-3`, the name the two
+The archive loads under `ghcr.io/janwychowaniak/iris-web-2x:2.4.29-4`, the name the two
 compose variables above give, so `docker compose up -d` uses it without a pull.
 
 ## Building and checking
@@ -287,6 +436,17 @@ The Dockerfile builds with the classic builder. Each script below runs in CI
   for Python, is pinned with hashes in `scripts/check-ui-requirements.txt` and installed with
   the hashes checked into a virtual environment (the script's docstring has the commands); it
   drives Google Chrome, or the Chromium-family browser `--browser` names.
+- `scripts/check-app.py <image> --old <image>`: the Overview paged by the server, a new tag
+  added twice at once and the summary editor's conflicts, in a browser and through IRIS's API,
+  with the swap from `--old` and the way back; CI runs it with `--old` set to `2.4.29-3`, and
+  `--control` on `2.4.29-3`. It uses the browser test's virtual environment.
+- `scripts/check-start.py <image> --old <image>`: the image's indexes and its vacuum, the app
+  and the worker started together, the swap under a database of the stock 2.4.29 and of
+  `--old`, and the way back; CI runs it likewise, on the standard library alone.
+
+The scale test, `scripts/check-scale.py <image> --control <image>`, builds its two databases
+(about 9 GB) and runs by hand only, in
+[`.github/workflows/scale.yml`](.github/workflows/scale.yml), never on a push.
 
 Secret scanning runs as git hooks (`git config core.hooksPath .githooks`, once per clone)
 and in CI.

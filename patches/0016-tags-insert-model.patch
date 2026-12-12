@@ -1,0 +1,26 @@
+--- a/app/models/models.py
++++ b/app/models/models.py
+@@ -35,6 +35,7 @@
+ from sqlalchemy import create_engine
+ from sqlalchemy import text
+ from sqlalchemy.dialects.postgresql import JSON, JSONB
++from sqlalchemy.dialects.postgresql import insert as pg_insert
+ from sqlalchemy.dialects.postgresql import UUID
+ from sqlalchemy.ext.declarative import declarative_base
+ from sqlalchemy.orm import relationship
+@@ -723,9 +724,13 @@
+         if existing_tag is not None:
+             return existing_tag
+         else:
+-            db.session.add(self)
++            # iris-web-2x: requests that create the same new tag at once all succeed; the one that
++            # loses the race inserts nothing and returns the tag the database holds.
++            db.session.execute(pg_insert(Tags.__table__).values(
++                tag_title=self.tag_title, tag_creation_date=self.tag_creation_date,
++                tag_namespace=self.tag_namespace).on_conflict_do_nothing(index_elements=['tag_title']))
+             db.session.commit()
+-            return self
++            return self.get_by_title(self.tag_title)
+ 
+     @classmethod
+     def get_by_title(cls, tag_title):

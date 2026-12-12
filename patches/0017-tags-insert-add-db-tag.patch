@@ -1,0 +1,12 @@
+--- a/app/datamgmt/manage/manage_tags_db.py
++++ b/app/datamgmt/manage/manage_tags_db.py
+@@ -74,7 +74,8 @@
+         if existing_tag:
+             return existing_tag
+ 
+-        tag.save()
++        # iris-web-2x: the tag the database holds, also when another request created it at once
++        tag = tag.save()
+         app.db.session.commit()
+ 
+     except Exception as e:

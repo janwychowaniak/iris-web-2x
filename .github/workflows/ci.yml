@@ -18,10 +18,12 @@ jobs:
   image:
     needs: test
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 240
     env:
       IMAGE: ghcr.io/${{ github.repository }}
       PREVIOUS: ghcr.io/janwychowaniak/iris-web-2x@sha256:66d0e876b6384a22aff36e34a2538b1fac2da0b1be76bc74cc25865357fefeeb
+      # 2.4.29-3, the image before the swap of the paging, tags and summary tests and their control.
+      PREVIOUS_3: ghcr.io/janwychowaniak/iris-web-2x@sha256:763a267182a6cd466e9b355aefdd4022d6bacec19fb3133a7dbe87e6e7d846ca
     steps:
       - uses: actions/checkout@v5
       - name: Classic build, with its checks of the patches, the fork and the version
@@ -46,6 +48,17 @@ jobs:
       - name: "Control: the browser test on 2.4.29-2"
         run: |
           "$RUNNER_TEMP/ui/bin/python" -I scripts/check-ui.py --control "$PREVIOUS"
+      - name: The Overview paged by the server, a new tag added twice at once and the summary editor, with the swap from 2.4.29-3 and back
+        run: |
+          "$RUNNER_TEMP/ui/bin/python" -I scripts/check-app.py "$IMAGE:$(cat VERSION)" --old "$PREVIOUS_3"
+      # On 2.4.29-3 every check of the new behaviour must fail and every other must pass.
+      - name: "Control: the paging, tags and summary test on 2.4.29-3"
+        run: |
+          "$RUNNER_TEMP/ui/bin/python" -I scripts/check-app.py --control "$PREVIOUS_3"
+      - name: The image's indexes and vacuum, the app and the worker started together, the swap from 2.4.29-3 and back
+        run: python3 -I scripts/check-start.py "$IMAGE:$(cat VERSION)" --old "$PREVIOUS_3"
+      - name: "Control: the start test on 2.4.29-3"
+        run: python3 -I scripts/check-start.py --control "$PREVIOUS_3"
       # No record to compare with: the image was never pushed. The release runs it against one.
       - name: Archive round trip
         working-directory: ${{ runner.temp }}

@@ -1,0 +1,24 @@
+--- a/app/blueprints/overview/templates/overview.html
++++ b/app/blueprints/overview/templates/overview.html
+@@ -9,7 +9,6 @@
+     <link href="/static/assets/css/dataTables.contextualActions.min.css" rel="stylesheet">
+     <link href="/static/assets/css/dataTables.select.min.css" rel="stylesheet">
+     <link href="/static/assets/css/dataTables.responsive.css" rel="stylesheet">
+-    <link href="/static/assets/css/dataTables.searchBuilder.css" rel="stylesheet">
+     <style>
+         /* iris-web-2x: the column list checks the columns shown, a mark that
+            dataTables.contextualActions.min.css takes from Bootstrap's active items */
+@@ -133,11 +132,8 @@
+ 
+     <script src="/static/assets/js/iris/datatablesUtils.js"></script>
+     <script src="/static/assets/js/plugin/datatables/dataTables.responsive.min.js"></script>
+-    <script src="/static/assets/js/plugin/datatables/dataTables.searchBuilder.js"></script>
+-    <script src="/static/assets/js/plugin/datatables/dataTables.dateTime.min.js"></script>
+-    <script src="/static/assets/js/plugin/datatables/dataTables.searchBuilder.bs4.js"></script>
+     <script src="/static/assets/js/plugin/datatables/dataTables.buttons.min.js"></script>
+     <script src="/static/assets/js/plugin/datatables/buttons.colVis.min.js"></script>
+-    <script src="/static/assets/js/iris/overview.js?v=2.4.29-3"></script>
++    <script src="/static/assets/js/iris/overview.js?v=2.4.29-4"></script>
+ 
+ {% endblock javascripts %}
+\ No newline at end of file

@@ -1,0 +1,86 @@
+--- a/app/static/assets/js/iris/case.summary.js
++++ b/app/static/assets/js/iris/case.summary.js
+@@ -4,6 +4,15 @@
+ var last_applied_change = null ;
+ var just_cleared_buffer = null ;
+ var from_sync = null;
++// iris-web-2x: the text the editor last loaded or saved, as Ace gives it back after setting it.
++// A local change is a difference from it; the server's CRC-32 is compared with the server's alone.
++var iw2x_kept = null;
++
++function iw2x_load(text, crc) {
++    editor.getSession().setValue(text);
++    iw2x_kept = editor.getSession().getValue();
++    $('#fetched_crc').val(crc.toString());
++}
+ 
+ var editor = ace.edit("editor_summary",
+     {
+@@ -162,29 +171,21 @@
+     .done((data) => {
+         if (data.status == 'success') {
+             if (no_check) {
+-                // Set the content from remote server
++                // Set the content from remote server, and the CRC in page
+                 from_sync = true;
+-                editor.getSession().setValue(data.data.case_description);
+-
+-                // Set the CRC in page
+-                $('#fetched_crc').val(data.data.crc32.toString());
++                iw2x_load(data.data.case_description, data.data.crc32);
+                 $('#last_saved').text('Changes saved').removeClass('badge-danger').addClass('badge-success');
+                 $('#content_last_sync').text("Last synced: " + new Date().toLocaleTimeString());
+             }
+             else {
+                 // Check if content is different
+                 st = editor.getSession().getValue();
+-                if (data.data.crc32 != $('#fetched_crc').val()) {
++                let local_change = (st !== iw2x_kept);
++                if (data.data.crc32.toString() != $('#fetched_crc').val()) {
+                     // Content has changed remotely
+-                    // Check if we have changes locally
+-                    local_crc = crc32(st).toString();
+-                    console.log('Content changed. Local CRC is ' + local_crc);
+-                    console.log('Saved CRC is ' + $('#fetched_crc').val());
+-                    console.log('Remote CRC is ' + data.data.crc32);
+-                    if (local_crc == $('#fetched_crc').val()) {
++                    if (!local_change) {
+                         // No local change, we can sync and update local CRC
+-                        editor.getSession().setValue(data.data.case_description);
+-                        $('#fetched_crc').val(data.data.crc32);
++                        iw2x_load(data.data.case_description, data.data.crc32);
+                         $('#last_saved').text('Changes saved').removeClass('badge-danger').addClass('badge-success');
+                         $('#content_last_sync').text("Last synced: " + new Date().toLocaleTimeString());
+                     } else {
+@@ -198,19 +199,17 @@
+                             editor.selectAll();
+                             editor.focus();
+                             document.execCommand('copy');
+-                            editor.getSession().setValue(data.data.desc);
+-                            $('#fetched_crc').val(data.data.crc32);
++                            iw2x_load(data.data.case_description, data.data.crc32);
+                             notify_success('Content updated with remote. Local changes copied to clipboard.');
++                            $('#last_saved').text('Changes saved').removeClass('badge-danger').addClass('badge-success');
+                             $('#content_last_sync').text("Last synced: " + new Date().toLocaleTimeString());
+                         });
+                     }
+                 } else {
+                     // Content did not change remotely
+                     // Check local change
+-                    local_crc = crc32(st).toString();
+-                    if (local_crc != $('#fetched_crc').val()) {
+-                        console.log('Local change. Old CRC is ' + local_crc);
+-                        console.log('New CRC is ' + $('#fetched_crc').val());
++                    if (local_change) {
++                        const iw2x_posted = st;
+                         var data = Object();
+                         data['case_description'] = st;
+                         data['csrf_token'] = $('#csrf_token').val();
+@@ -226,6 +225,7 @@
+                                     collaborator.save();
+                                     $('#content_last_sync').text("Last synced: " + new Date().toLocaleTimeString());
+                                     $('#fetched_crc').val(data.data);
++                                    iw2x_kept = iw2x_posted;
+                                     $('#last_saved').text('Changes saved').removeClass('badge-danger').addClass('badge-success');
+                                 } else {
+                                     notify_error("Unable to save content to remote server");

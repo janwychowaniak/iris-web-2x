@@ -5,6 +5,7 @@
 !COPYING
 !NOTICE
 !patches
+!added
 !renderer
 renderer/tests
 **/__pycache__
