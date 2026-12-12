@@ -34,7 +34,16 @@ consumer's points in a query. Round 01 is the order with `reply-01`, round 02 `q
 owner's go, round 08 `reply-08`, which ends step 1, round 09 `query-09`, which accepts step 1,
 with `reply-09`, round 10 `reply-10`, which ends step 2, round 11 `query-11`, which accepts it,
 with `reply-11`, and rounds 12 to 14, `query-12` to `query-14` with `reply-12` to `reply-14`,
-which settle the vacuum's mark before step 3.
+which settle the vacuum's mark before step 3, round 15, `query-15`, which reads rounds 11 to 14
+and vetoes nothing, with `reply-15`, which raises W3 and W4 from a dry read of the change, and
+round 16, `query-16` with `reply-16`, which settle W3, W4 and C17 and raise Z23, round 17,
+`query-17`, which reads rounds 15 and 16 and vetoes nothing, with `reply-17`, which raises W5
+from the first runs of step 3, round 18, `query-18` with `reply-18`, which settle W5, C18, C20
+and C21 and put C19 to the consumer, round 19, `query-19` with `reply-19`, which settle C19, C22
+and C23, round 20, `query-20`, which reads rounds 17 to 19 and vetoes nothing, with `reply-20`,
+which puts two corrections of tests to the consumer, round 21, `query-21` with `reply-21`, which
+settle them as C24 and C25, and round 22, `query-22`, which reads rounds 20 and 21 and vetoes
+nothing.
 
 | ID | Decision | Status | Round |
 |---|---|---|---|
@@ -81,8 +90,21 @@ which settle the vacuum's mark before step 3.
 | C15 | On the reference database a run of `--control` is cut at 30 seconds, as a discarded one is, and a request that ends within them shows its median against R1's allowance (§9.5) | agreed | 11 |
 | C16 | The image's `memory.peak` is read again just before R1's requests, so that a peak of the start's build and vacuum is not taken for their rise (§9.5) | agreed | 11 |
 | O13 | The vacuum's mark changes before step 3: the image vacuums a table soon after it changes, not once a twentieth of its rows have changed. Passed on by the consumer in `query-12` | agreed (owner) | 12 |
-| W2 | The mark: 1,000 rows inserted, updated or deleted in a table since its last run, the same for each of the four tables, with no time (§4.6) | agreed (owner) | 14 |
-| Z22 | `check-scale.py` records the state just under the mark: 999 rows changed in each table, in `cases` closed cases on pages that hold an open one, then a checkpoint; R2 and R3 by the method, and three cold samples of three draws, each after a run by the method, beside the same on the vacuumed database; then one row more and the run it brings (§9.5) | open | 14 |
+| W2 | The mark: 1,000 rows inserted, updated or deleted in a table since its last run, the same for each of the four tables, with no time (§4.6) | agreed (owner); read with W4 | 14 |
+| Z22 | `check-scale.py` records the state just under the mark: 999 rows changed in each table, in `cases` closed cases on pages that hold an open one, then a checkpoint; R2 and R3 by the method, and three cold samples of three draws, each after a run by the method, beside the same on the vacuumed database; then one row more and the run it brings (§9.5) | agreed | 15 |
+| W3 | The upkeep's start reads the engine inside an application context, which Flask-SQLAlchemy 3.0 requires and `app/views.py` lacks at import; nothing guards the call, so an upkeep that cannot start stops the app's start, as post-init does (§4.6) | agreed (owner) | 16 |
+| W4 | A table's counter is read just before each of its runs and remembered once the run has ended: the mark counts the rows changed since the last run began, so those changed while a run lasts count toward the next; likewise after a statistics reset (§4.6) | agreed (owner) | 16 |
+| C17 | A check that tells W4 from a counter read after the run: rows past the mark added while a run of the table waits on a lock bring one more run of it (§9.4, I15) | agreed | 16 |
+| Z23 | The log line of a run the mark brings keeps its words, `vacuuming <table>: <n> rows changed since its last run`, its count now the rows changed since the last run began (§4.6, W4) | agreed | 17 |
+| W5 | The upkeep logs through its own logger, `app.iw2x.maintenance`, under the logger `app` that post-init leaves at INFO, where it sets the root logger to WARNING; the lines keep their levels and format (§4.6) | agreed (owner) | 18 |
+| C18 | A `search` or filter text that holds a NUL character answers 400, since PostgreSQL's text cannot hold one and psycopg2 refuses it before sending; A16 checks the 400s of §4.1 (§4.1, §9.3) | agreed | 18 |
+| C19 | A table that is not the app role's own counts as neither indexed nor vacuumed, so the ready line does not come, and the start's `not ready` names the table rather than promising a retry (§4.6) | agreed | 19 |
+| C20 | An error the thread does not expect during a start's work has the next check do that work again, as a lost connection does (§4.6) | agreed | 18 |
+| C21 | Open since shows an empty cell for a case without an open date, as Open date does (§4.4, §4.7) | agreed | 18 |
+| C22 | The README says what ends that state: once the table is the app role's own, the next start takes it, and no check does (§4.6, §10) | agreed | 19 |
+| C23 | A check of C19: with a table owned by another role, a start ends `not ready` naming it and no ready line comes at a later check; once the table is the role's own again, the next start is ready (§9.4, I16) | agreed | 19 |
+| C24 | Where `check-app.py` stops the app (A14, A15), the stack first repeats a request through nginx until it answers 502 within a few seconds, a 504 taken on the way, and prints what each answered: the first request after the stop waits until the kernel gives up on the app's address, at times past nginx's 60 s connect timeout (§9.3) | agreed | 21 |
+| C25 | `check-ui.py`'s T12 to T15 read the start log's lines of the module `configuration` alone, where the defaults are logged, since the upkeep's lines begin with the same prefix (§9.2) | agreed | 21 |
 
 ## 3. What IRIS 2.4.29 does
 
@@ -175,9 +197,10 @@ classification's expanded name, the SOC ID, the number of related alerts, the ta
 status, the reviewer and the description.
 
 Errors come in IRIS's envelope: 400 for a value the table above does not allow, a filter of an
-unknown column or of `tasks` included; 404 for a case the user may not see, as for one that does
-not exist; 503 for a request stopped at 30 seconds (§4.5). Other parameters, such as `cid`, are
-ignored.
+unknown column or of `tasks` included, and for a `search` or filter text that holds a NUL
+character, which PostgreSQL's text cannot hold (C18); 404 for a case the user may not see, as for
+one that does not exist; 503 for a request stopped at 30 seconds (§4.5). Other parameters, such
+as `cid`, are ignored.
 
 ### 4.2 Which cases
 
@@ -274,9 +297,11 @@ None is unique. The scale test (§9.5) confirms each against the order's §5; a 
 table comes back in a round. Each goes with `DROP INDEX CONCURRENTLY IF EXISTS <name>;`, which
 the README lists.
 
-**The build at start.** After post-init, the app's gunicorn worker starts one background thread
-with a database connection of its own; the worker builds nothing. A process knows it is the app
-when gunicorn runs it (`'gunicorn' in sys.modules`), as for the lines of the defaults of
+**The build at start.** After post-init, the app's gunicorn worker reads the database engine
+inside an application context, which Flask-SQLAlchemy 3.0 requires and `app/views.py` lacks at
+import, and starts one background thread with a database connection of its own; nothing guards
+the call, so an error in it stops the app's start, as an error of post-init does (W3). The
+worker builds nothing. A process knows it is the app when gunicorn runs it (`'gunicorn' in sys.modules`), as for the lines of the defaults of
 `2.4.29-3`: IRIS imports gunicorn nowhere, and the Celery worker loads the same application
 without it, whatever `IRIS_WORKER` holds (C4). Under a PostgreSQL advisory lock, so that one
 process builds at a time (another that finds it taken logs so and leaves the build to the
@@ -296,32 +321,39 @@ answer from: `cases`, `user_case_effective_access`, `case_tags` and `case_tasks`
   line. The first `VACUUM` of a table no one has vacuumed reads all of it, its TOAST table
   included; a later one skips the pages already marked.
 - Then it checks every 60 seconds, and vacuums a table again once the rows inserted, updated or
-  deleted in it since its last run reach 1,000 (W2), whatever the table's size, as the counters
-  of `pg_stat_user_tables` count them; `relpages` and `relallvisible` in `pg_class` change only
-  when `VACUUM` or `ANALYZE` writes them. With 999 rows changed in each table, no run comes; one
-  row more brings a run within 60 seconds, without a restart. A tenth more cases, by the rules of
-  the order's §5, passes the mark of all four tables.
+  deleted in it since its last run began reach 1,000 (W2, W4), whatever the table's size, as the
+  counters of `pg_stat_user_tables` count them; `relpages` and `relallvisible` in `pg_class`
+  change only when `VACUUM` or `ANALYZE` writes them. The thread reads a table's counter just
+  before each run and remembers it once the run has ended, so the rows changed while a run lasts
+  count toward the next one. With 999 rows changed in each table, no run comes; one row more
+  brings a run within 60 seconds, without a restart. A tenth more cases, by the rules of the
+  order's §5, passes the mark of all four tables.
 - Each `VACUUM` runs with `vacuum_cost_delay` at 2 ms in the thread's session, the throttle
   PostgreSQL 12 gives autovacuum, so that it shares the disk with the requests as autovacuum
   does. It takes the lock `CREATE INDEX CONCURRENTLY` takes, so the thread runs one at a time,
   and it waits for an autovacuum that holds the lock, which PostgreSQL then cancels unless it
   prevents wraparound.
 - A table the app's role does not own is neither indexed nor vacuumed, since PostgreSQL would
-  skip such a `VACUUM` with a warning only; the log says so. In a stock deployment the app's role
-  owns all four.
+  skip such a `VACUUM` with a warning only; the log says so. It counts as neither, so the ready
+  line does not come, and the start's `not ready` names it rather than promising a retry: once
+  the table is the role's own, the next start takes it, and no check does (C19, C22). In a stock
+  deployment the app's role owns all four.
 - On a quiet database, once a run has ended, `relallvisible` equals `relpages` in `pg_class` for
   each table it vacuumed.
 - After the ready line, a check or a `VACUUM` that fails logs an ERROR naming the table and the
   cause, and the thread goes on: a table whose run failed keeps its mark passed, so a later check
   tries it again. An error the thread does not expect is logged with its traceback, and the
-  thread goes on checking; nothing ends it quietly (C9).
+  thread goes on checking; nothing ends it quietly (C9). One that comes during a start's work
+  has the next check do that work again, as a lost connection does (C20).
 - A counter lower than the one the thread remembers means the statistics were reset, as
   `pg_stat_reset()` does: the thread vacuums that table at that check, logging the reason, and
-  remembers the counters as the run leaves them (C9).
+  remembers the counter as it stood when the run began (C9, W4).
 - A thread that loses its connection opens a new one at its next check, and does the work of a
   start again.
 
-The app's log, in IRIS's format, as the lines of the defaults of `2.4.29-3`:
+The app's log, in IRIS's format, as the lines of the defaults of `2.4.29-3`, through the logger
+`app.iw2x.maintenance`, which post-init leaves at INFO where it sets the root logger to WARNING
+(W5):
 
 ```
 … :: INFO :: maintenance :: … :: iris-web-2x: building index iw2x_ucea_user_case
@@ -339,7 +371,9 @@ The app's log, in IRIS's format, as the lines of the defaults of `2.4.29-3`:
 A build or a vacuum that fails logs an ERROR naming the index or the table and the cause, and
 the ready line becomes a WARNING that names what is missing and when it is tried again, such as
 `iris-web-2x: not ready: 7 of 8 indexes; 4 of 4 tables vacuumed; the next start tries again` or
-`iris-web-2x: not ready: 8 of 8 indexes; 3 of 4 tables vacuumed; a later check tries again`.
+`iris-web-2x: not ready: 8 of 8 indexes; 3 of 4 tables vacuumed; a later check tries again`, or
+`iris-web-2x: not ready: 8 of 8 indexes; 3 of 4 tables vacuumed; not the app role's own: case_tags`;
+when more than one applies, the tail names each, apart (C19).
 After a start that ends so, the checks go on: the next one takes a table whose vacuum failed
 again, and the line `iris-web-2x: ready:` comes at the check that vacuums the last of the four,
 provided all eight indexes are valid; an index that failed to build waits for the next start
@@ -350,7 +384,8 @@ provided all eight indexes are valid; an index that failed to build waits for th
 - `overview.js` turns DataTables' server-side processing on and builds the request of §4.1 from
   DataTables' own; the page sizes are 10, 25, 50 and 100, with 25 by default. The columns, their
   renderers, the column control, its stored choice and `IW2X_OVERVIEW_COLUMNS` stay those of
-  `2.4.29-3`.
+  `2.4.29-3`, but Open since, which shows an empty cell for a case without an open date, as Open
+  date does (C21).
 - The search box and each filter field send their request 400 ms after the last change, in
   place of DataTables' throttle and IRIS's `keyup` handler; a field's text goes as typed,
   without the regular expression `tableFiltering` makes of it. Tasks gets no field, through
@@ -451,7 +486,9 @@ check, and extends the check of versioned script names to `case.summary.js`.
 ### 9.2 `check-ui.py`
 
 It keeps its images, `--old` and `--control` on `2.4.29-2`. T7 no longer uses SearchBuilder, and
-counts the rows from the information line, which both images show; its other checks stay.
+counts the rows from the information line, which both images show; its other checks stay. T12 to
+T15 read the start log's lines of the module `configuration` alone, where the defaults are
+logged, since the upkeep's lines begin with the same prefix (C25).
 
 ### 9.3 `check-app.py <image> --old <image>`
 
@@ -465,7 +502,8 @@ a summary on the server is made in the database, since IRIS's own update through
 announced over the collaboration socket, which reloads an editor without a check. A first profile
 uses `--old` before the swap and after the way back. The expected orders and sets of cases come
 from the database, and the checks of numbers and orders judge the rows the table lists, so that a
-check fails for its own rule.
+check fails for its own rule. Where a check stops the app, the stack first repeats a request
+through nginx until it answers 502 within a few seconds, and prints what each answered (C24).
 
 | # | | Check |
 |---|---|---|
@@ -484,6 +522,7 @@ check fails for its own rule.
 | A13 | new | Empty and missing values come first in ascending order and last in descending, ties among them by case number descending, on Classification (cases without one) and on Tasks (cases without tasks, and one whose tasks all have other statuses) |
 | A14 | new | With the app stopped, Refresh shows nginx's 502 in the table as `HTTP 502 Bad Gateway`, as text; with nginx stopped, `no answer from the server`; with both running again, Refresh shows the rows |
 | A15 | new | A page click, a page size and a sort send `counts=false` and keep the numbers; a search, a filter, the switch and Refresh count again; after a counting draw that fails (the app stopped) and after one that a newer draw overtakes, the next page click and the next sort count (W1, C8) |
+| A16 | new | Values §4.1 does not allow answer 400 in IRIS's envelope: a page size, an order of Tags, a direction, a start, a filter of Tasks, and a NUL in the search and in a filter; a request after them answers 200 (C18) |
 | E1 | new | With a description holding text outside ASCII and mixed line endings, a sync without a change posts nothing and logs no update |
 | E2 | new | A change on the server with no local change replaces the editor's text without a conflict |
 | E3 | new | A local change and a change on the server: the message, the local text in the clipboard, then the server's description, `Changes saved`, and the next sync posts nothing |
@@ -519,9 +558,11 @@ renderer. Each start finds the broker up and no task left queued by an earlier s
 | I9 | new | A start with every index present builds none, vacuums the four tables and logs the ready line |
 | I10 | new | At the ready line, after an `ANALYZE`, which writes the marked pages into `pg_class` and marks none, `relallvisible` equals `relpages` for each of the four tables, none without pages |
 | I11 | new | Rows added by SQL past the mark of §4.6, 1,100 in each of the four tables, are followed, without a restart and within 120 seconds, by a run the log names for each, after which, read as in I10, `relallvisible` equals `relpages` again |
-| I12 | new | A later run that the test makes wait on a lock and then cancels (`pg_cancel_backend`) is logged as an ERROR, and a later check vacuums the table, which the log names; the same once the test ends the thread's connection (`pg_terminate_backend`) (C9) |
+| I12 | new | A later run, brought by rows added as in I11 and 1,100 more in `case_tasks`, that the test makes wait on a lock and then cancels (`pg_cancel_backend`) is logged as an ERROR, and a later check vacuums the table, which the log names; the same once the test ends the thread's connection (`pg_terminate_backend`) (C9) |
 | I13 | new | After `pg_stat_reset()` the next check vacuums the four tables, and the log gives the reason (C9) |
 | I14 | new | A start whose vacuum the test cancels the same way ends with the WARNING `not ready`; a later check vacuums the table and logs the ready line, without a restart (C10) |
+| I15 | new | A run of `case_tasks` that 1,100 rows bring waits on a lock while 1,100 more are added; once the lock goes and the run has ended, a later check brings one more run of the table, which the log names, without a restart (C17, W4) |
+| I16 | new | With `case_tags` owned by another role, a start logs that table's line and ends with the WARNING `not ready` naming it, and no ready line comes at the next check; once the table is the role's own again, the next start logs the ready line (C23, C19) |
 
 ### 9.5 `check-scale.py` and `.github/workflows/scale.yml` (P1)
 
@@ -599,6 +640,29 @@ once and runs on both images; either image may be left out. Its checks R1 to R7 
   the count from the access rows. With JIT the heaviest queries took up to 0.4 s longer or 60 ms
   less; PostgreSQL turns it on by a query's estimated cost, which grows with the cases.
 
+**Step 3's result**, on the same machine, the working tree of step 3 built as
+`iw2x-maint:2.4.29-4`:
+
+- `check-scale.py <image> --control 2.4.29-3`: the databases built in 89 s (0.78 GB) and 887 s
+  (7.65 GB); R1 and R6 hold on the image and fail on the control, as in step 2.
+- R1 on the image: the pages took 18.0 to 36.3 ms on the reference database and 18.1 to 37.0 ms
+  on 100,000 cases, the closest 12.9 ms under its allowance; the summaries of users 1 and 6 took
+  10.7 and 10.2 ms. R6: the memory rose 1 MB on either database, and the pass read 38 and 165
+  plans that read cases, for 24 and 90 requests, none that R6 forbids.
+- The first start on the reference database, without the indexes: the eight built in 11.5 to
+  15.2 s each (0.3 s on `case_tasks`); `cases` vacuumed in 408.9 s, `user_case_effective_access`
+  in 23.9 s, `case_tags` in 5.4 s and `case_tasks` in 1.7 s; the ready line after 530.1 s. A start
+  after an interrupted build, one index left invalid, was ready 34 s after its container started.
+- R2 187 ms, 484 ms switched on; R3's counts 121 to 514 ms, 319 to 1,584 ms switched on; R4 at
+  most 545 ms (Tasks ascending), R5 at most 2.6 s (Open date's filter with no match). A cheap
+  request of user 2 took 46 ms during the slowest request of R2 to R5, 31 ms alone.
+- Z22: with 999 rows changed in each table, no run came in 529 s. By the method, R2 and R3 took
+  1 to 82 ms more than on the vacuumed tables; cold, the medians of three samples differed by
+  +5, −74 and −1 ms. One row more brought a run of each table within 10, 20, 24 and 26 s, which
+  took 8.1, 9.5, 3.9 and 2.7 s.
+- A tenth more cases, added in 91 s: `cases` was vacuumed within 4 s, in 35.5 s, and the other
+  three within 71 to 75 s.
+
 ### 9.6 The checks of today
 
 Every check that CI runs on `main` at `fc2d801` runs again, on its images: the renderer's tests,
@@ -639,12 +703,13 @@ Each step ends with a `reply-NN.md`; the consumer verifies it and answers.
    `2.4.29-3`, where §5.1 and §5.6 fail; with it, the planned queries and indexes timed in
    PostgreSQL on the reference database with the four tables of §4.6 vacuumed as the image will
    leave them, so that §4.6 meets the order's §5 before the code.
-3. The change: A4 and A8 as C11 and C12 change them, each shown by a variant that breaks its
-   rule alone, A8's on the built image; the patches, the added files, `VERSION`, the
-   documentation, and the steps of §9 in `ci.yml` and `release.yml`; a local classic build, every
-   CI script run locally on it, `check-app.py` and `check-start.py` with `--old` and their
-   controls, `check-ui.py` likewise, and `check-scale.py` on the built image, whose result goes
-   into §9.5. The consumer then accepts the local build (K2–K7, K11–K14).
+3. The change: A4 and A8 as C11 and C12 change them, and I15, A16 and I16 as C17, C18 and C23
+   add them, each shown by a variant that breaks its rule alone, A8's, I15's, A16's and I16's on
+   the built image; the patches, the added files, `VERSION`, the documentation, and the steps of
+   §9 in `ci.yml` and `release.yml`; a local classic build, every CI script run locally on it,
+   `check-app.py` and `check-start.py` with `--old` and their controls, `check-ui.py` likewise,
+   and `check-scale.py` on the built image, whose result goes into §9.5. The consumer then
+   accepts the local build (K2–K7, K11–K14).
 4. On the owner's word: the push, CI green on GitHub on that commit, and a run of the scale
    job; the tag message shown to the owner.
 5. The tag on the owner's word, the release, the owner's commit of the published values, the
