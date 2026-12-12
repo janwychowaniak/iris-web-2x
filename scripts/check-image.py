@@ -36,10 +36,21 @@ def patched_files():
     return out
 
 
+def added_files():
+    """{path in the image: sha256} of the files the change adds, from patches/added.sha256."""
+    out = {}
+    for line in (ROOT / "patches/added.sha256").read_text().splitlines():
+        digest, path = line.split(None, 1)
+        out["/iriswebapp/" + path] = digest
+    return out
+
+
 PATCHED = patched_files()
+ADDED = added_files()
+ADDED_DIR = "/iriswebapp/app/iw2x"
 ALLOWED = re.compile(
     "^(?:%s|%s/(?:%s)(?:/.*|-[^/]+\\.dist-info(?:/.*)?)?|%s(?:/.*)?)$"
-    % ("|".join(map(re.escape, PATCHED)), re.escape(SITE),
+    % ("|".join(map(re.escape, list(PATCHED) + list(ADDED) + [ADDED_DIR])), re.escape(SITE),
        "|".join(map(re.escape, PACKAGES)), re.escape(DOC)))
 
 failures = []
@@ -115,6 +126,13 @@ def check_filesystem(base, image):
               and i[path][0] == "f" and i[path][4] == digest)
         check(ok, "%s patched, mode and owner kept" % path,
               "base %s, image %s" % (b.get(path), i.get(path)))
+
+    for path, digest in ADDED.items():
+        ok = path not in b and path in i and i[path][:3] == ("f", "644", "0:0") and i[path][4] == digest
+        check(ok, "%s added, mode 644, owner root, as patches/added.sha256 records" % path,
+              "base %s, image %s" % (b.get(path), i.get(path)))
+    check(ADDED_DIR not in b and i.get(ADDED_DIR, ())[:3] == ("d", "755", "0:0"),
+          "%s added, mode 755, owner root" % ADDED_DIR, "base %s, image %s" % (b.get(ADDED_DIR), i.get(ADDED_DIR)))
 
     doc = {p: e for p, e in i.items() if p == DOC or p.startswith(DOC + "/")}
     want = {DOC: ("d", "755", "0:0")}
@@ -195,20 +213,22 @@ def check_templates(base, image):
     check(same, "the buttons differ from the stock ones by data-target alone, the panes not at all")
 
 
-# The scripts the change patches. A page names each with a "v" (SPEC.md §7): the stock nginx
+# The scripts the change patches. A page names each with a "v" (README, "The Overview paged by
+# the server"): the stock nginx
 # lets a browser keep /static for a year, so a changed script under an unchanged URL would stay
 # unseen after the swap, and a cached one would follow the way back.
-VERSIONED = ("assets/js/iris/overview.js", "assets/js/iris/case.notes.js")
+VERSIONED = ("assets/js/iris/overview.js", "assets/js/iris/case.notes.js", "assets/js/iris/case.summary.js")
 SCRIPT_REFERENCES = r"""
 import json, pathlib, re, sys
 found = []
 for path in sorted(pathlib.Path("/iriswebapp/app").rglob("*.html")):
     text = path.read_text(errors="replace")
-    for m in re.finditer(r"assets/js/iris/(?:overview|case\.notes)\.js(\?v=[^\"'\s]+)?", text):
+    for m in re.finditer(r"assets/js/iris/(?:overview|case\.notes|case\.summary)\.js(\?v=[^\"'\s]+)?", text):
         found.append([str(path.relative_to("/iriswebapp")), m.group(0)])
 print(json.dumps(found))
 """
-STOCK_REFERENCES = [["app/blueprints/case/templates/case_notes_v2.html", "assets/js/iris/case.notes.js"],
+STOCK_REFERENCES = [["app/blueprints/case/templates/case.html", "assets/js/iris/case.summary.js"],
+                    ["app/blueprints/case/templates/case_notes_v2.html", "assets/js/iris/case.notes.js"],
                     ["app/blueprints/overview/templates/overview.html", "assets/js/iris/overview.js"]]
 
 
@@ -220,10 +240,11 @@ def check_versioned_scripts(base, image):
     bare = [r for r in i if "?v=" not in r[1]]
     named = sorted({r[1].split("?")[0] for r in i})
     check(named == sorted(VERSIONED) and not bare,
-          "no template names overview.js or case.notes.js without a v (%d reference(s))" % len(i),
+          "no template names overview.js, case.notes.js or case.summary.js without a v (%d reference(s))"
+          % len(i),
           "without one: %s; named: %s" % (bare, named))
     check(sorted(b) == STOCK_REFERENCES,
-          "control: on the base, the same check finds the two references without a v",
+          "control: on the base, the same check finds the three references without a v",
           "found %s" % b)
 
 

@@ -434,11 +434,13 @@ class Run:
             for n in (1, 2))
 
     def start_lines(self):
-        """The app's lines of the defaults and its warnings, each as (level, message)."""
+        """The app's lines of the defaults and its warnings, each as (level, message): those of the
+        module configuration, where the defaults are logged, since the upkeep's lines of 2.4.29-4
+        begin the same way (C25)."""
         lines = []
         for line in self.stack.app_log().splitlines():
             parts = line.split(" :: ", 4)
-            if len(parts) == 5 and parts[4].startswith("iris-web-2x"):
+            if len(parts) == 5 and parts[2] == "configuration" and parts[4].startswith("iris-web-2x"):
                 lines.append((parts[1], parts[4]))
         return ([l for l in lines if l[1].startswith("iris-web-2x defaults: ")],
                 sorted(l for l in lines if l[1].startswith("iris-web-2x: ")))

@@ -39,28 +39,37 @@ numbered as the requirements of the README's scale test:
       than a page with its tags, its tasks and its counts; and the app's memory, while the requests
       of R1 run, rises over its level at its first answer by at most 1.2 times its rise on 100,000
       cases, or 30 MB more. The rise is the app container's memory.peak after the requests less
-      memory.current at its first answer, or, when the start set the peak, the highest
+      memory.current at its first answer, when that peak is higher than the one read just before
+      the requests; otherwise the start or its upkeep set the peak, and the rise is the highest
       memory.current sampled every 100 ms while they run, less that level.
   R7  No query of the Overview runs longer than 30 seconds (check-app.py's A10).
 
 Asserted on <image>, from the ready line of its start on each database: R1 and R6, R6's queries in
-an untimed pass with auto_explain. Recorded on the reference database: the times of R2 to R5, the
-indexes' build and the tables' vacuum at the first start, a start after an interrupted build, how
-long a cheap request of another user waits during the slowest request of R2 to R5, and, after a
-tenth more cases, when the image's next vacuum came and how long it took.
+an untimed pass with auto_explain, which fails unless it read at least one plan that reads cases for
+each request it sent, and says how many. Recorded on the reference database: the times of R2 to
+R5, the indexes' build and the tables' vacuum at the first start, how long a cheap request of
+another user waits during the slowest request of R2 to R5, the state just under the image's mark,
+a start after an interrupted build, and, after a tenth more cases, when the image's next vacuum
+came and how long it took. The state just under the mark is 999 rows changed in each of the four
+tables (in cases, closed cases on pages that hold an open one), then a checkpoint, beside the
+vacuumed state in the same run: in each, R2 and R3 by the method, then three cold samples of three
+draws, each after the database has read every case's attributes, then the access rows; then one
+row more in each table, and the run it brings.
 
-Shown on --control, whose one request GET /overview/filter stands for every page: R1 and R6 fail.
-Its requests run in the order of R1's list, a request longer than 30 seconds on 100,000 cases is cut
-there and not run on the reference database, and on the reference database a request is cut once it
-has taken longer than R1 allows, a discarded run there allowed 30 seconds; the app restarts after a
-cut. Its memory is the rise within 120
+Shown on --control, whose one request GET /overview/filter stands for every page: R1 and R6 fail,
+R1 by time alone. Its requests run in the order of R1's list; a request longer than 30 seconds on
+100,000 cases is cut there and not run on the reference database, where each run is cut at 30
+seconds too, or at R1's allowance when that is longer, and a request that ends within them shows
+its median against the allowance; the app restarts after a cut. Its memory is the rise within 120
 seconds of GET /overview/filter by user 1, under a memory limit of 2 GiB, and its queries are read
 until the first that R6 forbids.
 
-The run passes when R1 and R6 hold on <image> and fail on --control. Every secret is generated here,
-kept in a file only this run reads, masked in the GitHub Actions log, and never printed. Containers
-and the network are named iw2x-scale-<pid>-* and removed on exit, with their volumes. Only the
-standard library is needed; the client runs in the stock base image the Dockerfile names.
+On either image an answer other than 200, or a connection lost otherwise than by the cut, stops the
+run as broken. The run passes when R1 and R6 hold on <image> and fail on --control. Every secret is
+generated here, kept in a file only this run reads, masked in the GitHub Actions log, and never
+printed. Containers and the network are named iw2x-scale-<pid>-* and removed on exit, with their
+volumes. Only the standard library is needed; the client runs in the stock base image the Dockerfile
+names.
 
 DATA, by these rules (q(n, d, m) = floor(n / d) mod m, a value cycling over a list by
 q(n, d, .) being the list's entry q(n, d, k), counting from 0, of k entries, each list by ascending
@@ -157,9 +166,42 @@ INSERT INTO note_directory (name, case_id) SELECT 'Notes', g FROM generate_serie
 SELECT setval('cases_case_id_seq', {last});
 """
 
+# Z22: one live row on each of k pages spread evenly over a table, set to its own value; the count.
+SPREAD = r"""
+WITH cand AS (SELECT ctid AS t FROM {table} WHERE ctid = ANY (ARRAY(
+         SELECT format('(%s,%s)', (g::bigint * (pg_relation_size('{table}') / 8192) / {k}), s)::tid
+         FROM generate_series(0, {k} - 1) g, generate_series(1, 50) s))),
+     pick AS (SELECT DISTINCT ON ((t::text::point)[0]) t FROM cand ORDER BY (t::text::point)[0], t),
+     u AS (UPDATE {table} SET {set} WHERE ctid = ANY (ARRAY(SELECT t FROM pick)) RETURNING 1)
+SELECT '{table}', count(*) FROM u;
+"""
+# In cases, a closed case on the page of an open one, for open cases spread evenly over the numbers.
+CASES_UNDER = r"""
+WITH pick AS (
+    SELECT CASE WHEN (SELECT (ctid::text::point)[0] FROM cases WHERE case_id = g * {step} - 1)
+                   = (SELECT (ctid::text::point)[0] FROM cases WHERE case_id = g * {step})
+                THEN g * {step} - 1 ELSE g * {step} + 1 END AS case_id
+    FROM generate_series(1, {k}) g),
+     u AS (UPDATE cases SET closing_note = 'iw2x-scale' WHERE case_id IN (SELECT case_id FROM pick) RETURNING 1)
+SELECT 'cases', count(*) FROM u;
+"""
+ONE_MORE = r"""
+WITH u AS (UPDATE cases SET closing_note = 'iw2x-scale' WHERE case_id = {n} - 1 RETURNING 1)
+SELECT 'cases', count(*) FROM u;
+WITH u AS (UPDATE user_case_effective_access SET access_level = access_level
+           WHERE id = (SELECT max(id) FROM user_case_effective_access) RETURNING 1)
+SELECT 'user_case_effective_access', count(*) FROM u;
+WITH u AS (UPDATE case_tags SET tag_id = tag_id WHERE case_id = {n} - 1
+           AND tag_id = (SELECT id FROM tags WHERE tag_title = 'all') RETURNING 1) SELECT 'case_tags', count(*) FROM u;
+WITH u AS (UPDATE case_tasks SET task_last_update = task_last_update WHERE id = (SELECT max(id) FROM case_tasks)
+           RETURNING 1) SELECT 'case_tasks', count(*) FROM u;
+"""
+# What the database reads before a cold run: more than its memory holds.
+FLUSH = "SELECT sum(length(custom_attributes::text)) FROM cases;\nSELECT count(*) FROM user_case_effective_access;\n"
+
 # The client, run in a container on the run's network; PLAN is set before it.
 CLIENT = r'''
-import http.client, json, statistics, sys, threading, time
+import http.client, json, socket, statistics, sys, threading, time
 
 def call(req, timeout):
     c = http.client.HTTPConnection(PLAN["host"], 8000, timeout=timeout)
@@ -176,8 +218,10 @@ def call(req, timeout):
         data = r.read()
         return {"ms": (time.perf_counter() - t) * 1000, "status": r.status,
                 "timing": r.getheader("Server-Timing") or "", "data": data}
-    except OSError as e:
-        return {"ms": (time.perf_counter() - t) * 1000, "cut": True, "error": type(e).__name__}
+    except socket.timeout:
+        return {"ms": (time.perf_counter() - t) * 1000, "cut": True}
+    except (OSError, http.client.HTTPException) as e:
+        return {"ms": (time.perf_counter() - t) * 1000, "error": "%s: %s" % (type(e).__name__, e)}
     finally:
         c.close()
 
@@ -203,12 +247,16 @@ def measure(req):
     out = {"id": req["id"], "ms": [], "count": [], "status": [], "cut": False}
     cut = req.get("cut") or PLAN["timeout"]
     for i in range(PLAN["discard"] + PLAN["runs"]):
-        # A discarded run may take a cold cache's time, up to the warm-up's own limit.
-        limit = max(cut, req.get("warm") or 0) if i < PLAN["discard"] else cut
-        r = call(req, limit)
-        if r.get("cut") or r["ms"] > limit * 1000:
+        r = call(req, cut)
+        if r.get("error"):
+            out["error"] = r["error"]
+            break
+        if r.get("cut") or r["ms"] > cut * 1000:
             out["cut"] = True
             out["cut_after"] = round(r["ms"] / 1000, 1)
+            break
+        if r["status"] != 200:
+            out["error"] = "answered %d" % r["status"]
             break
         if i == 0:
             out["info"] = info(r["data"])
@@ -249,8 +297,8 @@ elif PLAN["mode"] == "measure":
 elif PLAN["mode"] == "once":
     for req in PLAN["requests"]:
         r = call(req, req.get("cut") or PLAN["timeout"])
-        print(json.dumps({"id": req["id"], "ms": r["ms"], "status": r.get("status"), "cut": bool(r.get("cut"))}),
-              flush=True)
+        print(json.dumps({"id": req["id"], "ms": r["ms"], "status": r.get("status"), "cut": bool(r.get("cut")),
+                          "error": r.get("error")}), flush=True)
 elif PLAN["mode"] == "concurrent":
     slow, cheap = PLAN["requests"]
     got = {}
@@ -513,6 +561,13 @@ class Run:
             stop.set()
         return out, samples
 
+    def broken(self, out):
+        """An answer other than 200, or a connection lost otherwise than by the cut, stops the run (C13)."""
+        for r in out:
+            status = r.get("status")
+            if r.get("error") or (isinstance(status, int) and status != 200):
+                raise RuntimeError("the run is broken: %s: %s" % (r["id"], r.get("error") or r.get("status")))
+
     def memory_rise(self, level, peak0, samples):
         peak1 = self.memory("memory.peak")
         if peak1 is not None and peak0 is not None and peak1 > peak0:
@@ -671,16 +726,19 @@ class Run:
     def run_image(self):
         image = self.image
         print("-- %s" % image, flush=True)
-        r1, rises, plans_bad, wrong = {}, {}, [], []
+        r1, rises, plans_bad, wrong, reads = {}, {}, [], [], []
         for db in self.dbs:
             db.start()
             self.start_app(image, db)
             self.wait_answer(timeout=900)
-            level, peak0 = self.level()
+            level, _ = self.level()
             marks = self.wait_ready()
             if db.n == SIZES[-1]:
                 self.first_start(db, marks)
+            # The peak just before the requests, so that one the start's upkeep set is not theirs (C16).
+            _, peak0 = self.level()
             out, samples = self.measure(db, self.r1_requests(db), sample=True)
+            self.broken(out)
             rise, sampled = self.memory_rise(level, peak0, samples)
             rises[db.n] = (rise, sampled)
             r1[db.n] = {r["id"]: r for r in out}
@@ -690,6 +748,7 @@ class Run:
                     if r["count"] and not r["cut"]:
                         self.note("R3 counts of %s: %.0f ms" % (r["id"], self.times(r)[1]))
                 self.records(db)
+                self.under_mark(db)
             # R6's queries: an untimed pass on an app whose connections load auto_explain.
             self.explain_on(db)
             try:
@@ -697,17 +756,20 @@ class Run:
                 self.wait_answer(timeout=900)
                 self.wait_ready()
                 since = len(self.docker("logs", db.name, check=False))
-                self.client({"mode": "once", "requests": self.r1_requests(db) + (
-                    self.r2_r5_requests(db) if db.n == SIZES[-1] else [])}, db)
+                sent = self.r1_requests(db) + (self.r2_r5_requests(db) if db.n == SIZES[-1] else [])
+                self.broken(self.client({"mode": "once", "requests": sent}, db))
             finally:
                 self.explain_off(db)
-            plans_bad += ["%s: %s" % (db.name, b) for b in self.r6_queries(db, self.plans(db, since))]
+            plans = self.plans(db, since)
+            plans_bad += ["%s: %s" % (db.name, b) for b in self.r6_queries(db, plans)]
+            # Each request reads cases at least once: fewer such plans than requests is a pass that read nothing (C14).
+            reads.append((db.name, len([q for q, _, _ in plans if re.search(r"\bcases\b", q)]), len(sent)))
             if db.n == SIZES[-1]:
                 self.later(db)
             self.stop_app()
             db.stop()
         self.verdict_r1(image, r1, page=True, wrong=wrong)
-        self.verdict_r6(image, rises, plans_bad)
+        self.verdict_r6(image, rises, plans_bad, reads)
 
     def first_start(self, db, marks):
         built = [t for _, t in marks if " built in " in t or t.startswith("index ")]
@@ -717,6 +779,7 @@ class Run:
 
     def records(self, db):
         out, _ = self.measure(db, self.r2_r5_requests(db))
+        self.broken(out)
         slowest = None
         for r in out:
             if r["cut"]:
@@ -736,8 +799,73 @@ class Run:
             cheap = {"id": "cheap", "user": 2, "path": "/case/summary/fetch?cid=%d" % db.last[1]}
             alone = self.client({"mode": "once", "requests": [cheap]}, db)[0]["ms"]
             both = self.client({"mode": "concurrent", "requests": [req, cheap], "delay": 0.5}, db)[0]
+            self.broken([dict(v, id=k) for k, v in both.items()])
             self.note("a cheap request of user 2 (the summary of case %d) took %.0f ms during %s (%.0f ms),"
                       " %.0f ms alone" % (db.last[1], both["cheap"]["ms"], slowest[0], both["slow"]["ms"], alone))
+
+    def changed(self, db, sql, k):
+        """Runs the state's SQL and checks that it changed k rows in each table."""
+        rows = db.sql(None, stdin="SET synchronous_commit = off;\n" + sql + "CHECKPOINT;\n")
+        counts = {t: int(c) for t, c in rows}
+        if sorted(counts) != sorted(TABLES) or any(c != k for c in counts.values()):
+            raise RuntimeError("the state changed %s rows, not %d in each table" % (counts, k))
+
+    def under_mark(self, db):
+        """Z22: the state just under the mark beside the vacuumed one, in the same run, then one row more."""
+        k = 999
+        method = [q for q in self.r2_r5_requests(db) if q["id"].startswith("R2")] + [
+            q for q in self.r1_requests(db) if (q.get("expect") or {}).get("filtered") is not None]
+        draws = [self.overview("cold, the default view, off", 1, False, counts=True),
+                 self.overview("cold, the default view, on", 1, True, counts=True),
+                 self.overview("cold, the last page, off", 1, False, start=(db.open - 1) // LENGTH * LENGTH)]
+        states = {}
+        for state in ("vacuumed", "under the mark"):
+            if state == "under the mark":
+                since = len(self.marks())
+                changed_at = time.time()
+                self.changed(db, CASES_UNDER.format(step=db.n // 1000, k=k) + "".join(
+                    SPREAD.format(table=t, set=v, k=k) for t, v in (
+                        ("user_case_effective_access", "access_level = access_level"),
+                        ("case_tags", "tag_id = tag_id"), ("case_tasks", "task_last_update = task_last_update"))), k)
+            out, _ = self.measure(db, method)
+            self.broken(out)
+            cold = {}
+            for d in draws:
+                for _ in range(3):
+                    db.sql(None, stdin=FLUSH)
+                    r = self.client({"mode": "once", "requests": [d]}, db)
+                    self.broken(r)
+                    cold.setdefault(d["id"], []).append(r[0]["ms"])
+            states[state] = ({r["id"]: r for r in out}, cold)
+        came = [t for _, t in self.marks()[since:] if t.startswith("vacuuming ")]
+        self.note("Z22, %d rows changed in each table: %s in %.0f s" % (
+            k, "no run came" if not came else "runs came: " + "; ".join(came), time.time() - changed_at))
+        (m0, c0), (m1, c1) = states["vacuumed"], states["under the mark"]
+        for rid in m0:
+            p0, n0 = self.times(m0[rid])
+            p1, n1 = self.times(m1[rid])
+            self.note("Z22, %s by the method: %.0f ms, %.0f ms vacuumed" % (
+                rid, n1 if n1 is not None else p1, n0 if n0 is not None else p0))
+        for rid in c0:
+            a, b = median(c0[rid]), median(c1[rid])
+            self.note("Z22, %s: %.0f ms (%s), %.0f ms vacuumed (%s), %+.0f ms" % (
+                rid, b, "/".join("%.0f" % x for x in c1[rid]), a, "/".join("%.0f" % x for x in c0[rid]), b - a))
+        # One row more in each table, and the run it brings.
+        since = len(self.marks())
+        self.changed(db, ONE_MORE.format(n=db.n), 1)
+        t0 = time.time()
+        seen = {}
+        deadline = time.time() + 900
+        while time.time() < deadline and len(seen) < len(TABLES):
+            for _, text in self.marks()[since:]:
+                m = re.match(r"(\S+) vacuumed in ([0-9.]+) s", text)
+                if m and m.group(1) in TABLES and m.group(1) not in seen:
+                    seen[m.group(1)] = (time.time() - t0, float(m.group(2)))
+            time.sleep(2)
+        for table in TABLES:
+            self.note("Z22, one row more: %s" % (
+                "%s vacuumed within %.0f s, in %.1f s" % (table, seen[table][0], seen[table][1]) if table in seen
+                else "%s not vacuumed within %d s" % (table, 900)))
 
     def later(self, db):
         """A start after an interrupted build, then a tenth more cases and the next vacuum."""
@@ -786,7 +914,7 @@ class Run:
         print("-- --control %s" % image, flush=True)
         r1 = {}
         rises = {}
-        plans_bad = []
+        plans_bad, reads = [], []
         for db in self.dbs:
             db.start()
             reqs = [{"id": "summary, user 1", "user": 1, "path": "/case/summary/fetch?cid=%d" % db.last[1]},
@@ -805,8 +933,9 @@ class Run:
                     before = r1[SIZES[0]].get(req["id"])
                     if not before or before["cut"]:
                         continue
-                    req["cut"], req["warm"] = allowed(median(before["ms"]), 30) / 1000, CUT
+                    req["cut"] = max(CUT, allowed(median(before["ms"]), 30) / 1000)
                 out, _ = self.measure(db, [req])
+                self.broken(out)
                 r1[db.n][req["id"]] = out[0]
                 if out[0]["cut"]:
                     self.start_app(image, db, memory=CONTROL_MEMORY)
@@ -848,11 +977,13 @@ class Run:
                     {"mode": "once", "requests": [dict(reqs[4], cut=CUT)]}, db), daemon=True)
                 reader.start()
                 deadline = time.time() + CUT
-                found = []
+                found, plans = [], []
                 while time.time() < deadline and not found:
                     time.sleep(2)
-                    found = self.r6_queries(db, self.plans(db, since))
+                    plans = self.plans(db, since)
+                    found = self.r6_queries(db, plans)
                 plans_bad += ["%s: %s" % (db.name, b) for b in found[:3]]
+                reads.append((db.name, len(plans), None))
             finally:
                 self.stop_app()
                 self.explain_off(db)
@@ -860,7 +991,7 @@ class Run:
                     reader.join(timeout=CUT + 30)
             db.stop()
         self.verdict_r1(image, r1, page=False)
-        self.verdict_r6(image, rises, plans_bad)
+        self.verdict_r6(image, rises, plans_bad, reads)
 
     # Verdicts
 
@@ -868,21 +999,16 @@ class Run:
         small, big = r1[SIZES[0]], r1[SIZES[-1]]
         bad, shown = list(wrong), []
         for rid, a in small.items():
+            # Every answer was 200 and no connection was lost, or the run stopped as broken (C13).
             if a["cut"]:
-                shown.append("%s: cut after %s s on %d cases" % (rid, a.get("cut_after"), SIZES[0]))
-                continue
-            if any(s != 200 for s in a["status"]):
-                bad.append("%s answered %s on %d cases" % (rid, sorted(set(a["status"])), SIZES[0]))
+                shown.append("%s: cut after %s s on %d cases, so not compared" % (rid, a.get("cut_after"), SIZES[0]))
                 continue
             b = big.get(rid)
             if b is None:
                 continue
             if b["cut"]:
-                bad.append("%s: cut on %d cases after %s s, past %.0f ms" % (
+                bad.append("%s: cut on %d cases after %s s, past the %.0f ms R1 allows" % (
                     rid, SIZES[-1], b.get("cut_after"), allowed(median(a["ms"]), 30)))
-                continue
-            if any(s != 200 for s in b["status"]):
-                bad.append("%s answered %s on %d cases" % (rid, sorted(set(b["status"])), SIZES[-1]))
                 continue
             ta = self.times(a)[0] if page else median(a["ms"])
             tb = self.times(b)[0] if page else median(b["ms"])
@@ -892,9 +1018,17 @@ class Run:
             self.note(line)
         self.record("R1", "on %s" % image, not bad, "; ".join(bad[:3]))
 
-    def verdict_r6(self, image, rises, plans_bad):
+    def verdict_r6(self, image, rises, plans_bad, reads):
         (ra, sa), (rb, sb) = rises[SIZES[0]], rises[SIZES[-1]]
         detail = []
+        # The plans read (C14): on the image, at least one that reads cases for each request sent.
+        for name, read, sent in reads:
+            if sent is None:
+                self.note("%s: %d plans read until the first that R6 forbids" % (name, read))
+            elif read < sent:
+                detail.append("%s: %d plans that read cases for %d requests sent" % (name, read, sent))
+            else:
+                self.note("%s: R6 read %d plans that read cases, for %d requests sent" % (name, read, sent))
         if rb > allowed(ra, 30 * MB):
             detail.append("the memory rose %.0f MB on %d cases, %.0f MB on %d (at most %.0f)" % (
                 rb / MB, SIZES[-1], ra / MB, SIZES[0], allowed(ra, 30 * MB) / MB))

@@ -391,9 +391,9 @@ class Run:
             self.stack.sql("DROP INDEX IF EXISTS %s" % name)
 
     def add_rows(self, tables):
-        """More rows than the mark of the image's next run, 1,000 plus a twentieth, in each table."""
+        """1,100 rows in each table, past the mark of the image's next run, 1,000 changed rows."""
         st = self.stack
-        n = max(int(st.sql("SELECT count(*) FROM %s" % t)[0][0]) for t in TABLES) // 20 + 1100
+        n = 1100
         tag = "iw2x-start-" + secrets.token_hex(4)
         st.sql("""
             WITH new AS (
@@ -549,6 +549,29 @@ class Run:
         i = self.wait_mark(r"^vacuuming case_tasks", since)
         self.wait_mark(r"^case_tasks vacuumed in ", i)
 
+    def i15(self):
+        """C17: rows past the mark added to a table while a run of it waits on a lock count toward
+        its next run, so a later check brings one more run of it (W4)."""
+        st = self.stack
+        since = len(st.marks())
+        expect(since, "the app logged nothing of its indexes or vacuum")
+        tasks = ("INSERT INTO case_tasks (task_title, task_case_id, task_status_id)"
+                 " SELECT 'iw2x start more', 1, 1 FROM generate_series(1, 1100)")
+        lock = Session(st.db)
+        try:
+            lock.run("BEGIN")
+            lock.run("LOCK TABLE case_tasks IN SHARE UPDATE EXCLUSIVE MODE")
+            st.sql(tasks)
+            self.backend("query ILIKE 'VACUUM%case_tasks%' AND wait_event_type = 'Lock'")
+            st.sql(tasks)
+        finally:
+            lock.run("COMMIT")
+            lock.close()
+        i = self.wait_mark(r"^case_tasks vacuumed in ", since)
+        # Nothing changes now: the rows added while the run waited bring one more run.
+        i = self.wait_mark(r"^vacuuming case_tasks: \d+ rows changed", i + 1)
+        self.wait_mark(r"^case_tasks vacuumed in ", i)
+
     def i13(self):
         st = self.stack
         since = len(st.marks())
@@ -573,6 +596,30 @@ class Run:
             lock.run("COMMIT")
             lock.close()
         self.wait_mark(r"^ready: ", i + 1)
+
+    def i16(self):
+        """C19: with case_tags owned by another role, the start logs that table's line and ends not
+        ready, naming it, and no ready line comes at a later check; once the table is the role's own
+        again, the next start is ready."""
+        st = self.stack
+        owner = st.sql("SELECT pg_get_userbyid(relowner) FROM pg_class WHERE relname = 'case_tags'")[0][0]
+        st.sql("CREATE ROLE iw2x_start_other NOLOGIN")
+        st.sql("ALTER TABLE case_tags OWNER TO iw2x_start_other")
+        try:
+            self.start(self.image, worker=False)
+            i = self.wait_mark(r"^not ready: .*; not the app role's own: case_tags(;|$)", 0)
+            marks = self.stack.marks()
+            expect(marks[i][0] == "WARNING", "the line not ready is no WARNING")
+            expect(any(t.startswith("the table case_tags is not the app role's own") for _, t in marks[:i]),
+                   "the start did not log the line of case_tags")
+            time.sleep(75)  # past the next check
+            late = [t for _, t in st.marks()[i + 1:] if t.startswith("ready: ")]
+            expect(not late, "a later check logged %r" % late[:1])
+        finally:
+            st.sql("ALTER TABLE case_tags OWNER TO \"%s\"" % owner)
+            st.sql("DROP ROLE iw2x_start_other")
+        self.start(self.image, worker=False)
+        self.wait_ready()
 
     def main(self):
         st = self.stack
@@ -608,8 +655,10 @@ class Run:
         self.check("I9", "new", "a start with every index present builds none, vacuums the four tables, is ready", self.i9)
         self.check("I11", "new", "rows past the mark are followed by a logged vacuum of each table", self.i11)
         self.check("I12", "new", "a later run canceled, or its connection ended, is logged and run again", self.i12)
+        self.check("I15", "new", "rows past the mark added while a run waits on a lock bring one more run", self.i15)
         self.check("I13", "new", "after a statistics reset the next check vacuums the four tables", self.i13)
         self.check("I14", "new", "a start whose vacuum fails ends not ready, then ready without a restart", self.i14)
+        self.check("I16", "new", "a table not the app role's own: not ready naming it, then ready once it is", self.i16)
         self.check("I7", "new", "a build kept waiting past 180 seconds: the app, the worker and the Overview go on", self.i7)
         self.check("I8", "new", "a build interrupted leaves an index invalid; the next start builds it", self.i8)
         self.check("I2", "same", "on each start of the image, and of the earlier images before the swap, the app answers and the worker takes a task", self.i2)

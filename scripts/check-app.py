@@ -144,6 +144,25 @@ class AppStack(ui.Stack):
         except ValueError:
             return status, text
 
+    def stop_app(self):
+        """The app stopped, then a request through nginx repeated until it answers 502 within a few
+        seconds (C24). The first request after the stop waits until the kernel gives up on the app's
+        address, at times past nginx's 60 s connect timeout, which answers 504; once one fails fast,
+        the page's own request fails within seconds too. What each request answered is printed."""
+        self.docker("stop", self.app)
+        start, seen = time.time(), []
+        while True:
+            t = time.time()
+            status, _ = self.request("GET", "/login")
+            took = time.time() - t
+            seen.append("%d in %.0f s" % (status, took))
+            if status == 502 and took < 5:
+                break
+            if status not in (502, 504) or time.time() - start > 300:
+                raise RuntimeError("with the app stopped nginx answered " + ", ".join(seen))
+        print("   the app stopped: nginx answered %s, %.0f s in all" % (", ".join(seen), time.time() - start),
+              flush=True)
+
     def restart_app(self):
         self.docker("start", self.app)
         self.docker("restart", self.nginx)  # it resolves the app's name once
@@ -580,6 +599,20 @@ class Run:
             got = set(a.rows())
             expect(got == want, "searching %r finds %s, not %s" % (text, sorted(got), sorted(want)))
         a.search("")
+        # A word that only a hidden column holds: an outcome's name, no title nor other column has.
+        hide = "Outcome" in a.shown()
+        if hide:
+            a.toggle("Outcome")
+        try:
+            a.search("legitimate")
+            got = set(a.rows())
+            want = {c["case_id"] for c in self.visible() if OUTCOMES[c["status"]] == "legitimate"}
+            expect(want and got == want, "searching 'legitimate' with Outcome hidden finds %s, not %s"
+                   % (sorted(got), sorted(want)))
+        finally:
+            a.search("")
+            if hide:
+                a.toggle("Outcome")
 
     def a5(self):
         a = self.a
@@ -643,33 +676,33 @@ class Run:
         r.toggle("Outcome")
         expect("Outcome" in shown, "a column shown through the control is hidden after a reload")
 
-    def a8(self):
-        a = self.a
-        p = a.overview()
-        a.length(100)
+    def quick_view(self, prof):
+        """The quick view of the case "quarter", which no other check changes, as the page shows it,
+        its time since the last update apart; and the paths it fetched."""
+        p = prof.page
         case_id = self.ids["quarter"]
         name = [c for c in self.visible() if c["case_id"] == case_id][0]["name"]
-        mark = a.mark()
+        mark = prof.mark()
         p.locator(".btn-quick-view").filter(has_text=re.compile(r"^\s*%s\s*$" % re.escape(name))).first.click()
         p.locator("#caseViewModal").wait_for(state="visible")
         p.wait_for_function("n => document.querySelector('#caseViewModal .modal-title').textContent.trim() === n",
                             arg=name)
         p.wait_for_timeout(500)
-        fetched = [u for m, u in a.requests[mark:] if re.match(r"/overview/cases/%d(\?|$)" % case_id, u)]
-        body = p.locator("#caseViewModal .modal-body").inner_text()
+        text = p.locator("#caseViewModal .modal-content").inner_text()
         p.keyboard.press("Escape")
         p.locator("#caseViewModal").wait_for(state="hidden")
+        fetched = [u for m, u in prof.requests[mark:] if re.match(r"/overview/cases/%d(\?|$)" % case_id, u)]
+        return re.sub(r"\d+ (second|minute|hour|day)\(s\) ago", "…", text), fetched
+
+    def a8(self):
+        a = self.a
+        a.overview()
+        a.length(100)
+        text, fetched = self.quick_view(a)
         expect(fetched, "the quick view fetched nothing")
-        row = self.stack.sql("""SELECT u.name, o.name, cs.state_description, s.severity_name, cl.name,
-                                       cc.name_expanded FROM cases c JOIN "user" u ON u.id = c.user_id
-                                JOIN "user" o ON o.id = c.owner_id JOIN client cl ON cl.client_id = c.client_id
-                                LEFT JOIN case_state cs ON cs.state_id = c.state_id
-                                LEFT JOIN severities s ON s.severity_id = c.severity_id
-                                LEFT JOIN case_classification cc ON cc.id = c.classification_id
-                                WHERE c.case_id = %d""" % case_id)[0]
-        for text in row + ["1/4 task(s)", "0 related alert(s)", "No review", "No reviewer", "iw2x check-app",
-                           "View case"]:
-            expect(text and text in body, "the quick view does not show %r" % text)
+        old, new = self.quick_old.splitlines(), text.splitlines()
+        diff = [(x, y) for x, y in zip(old, new) if x != y] or [(len(old), len(new))]
+        expect(text == self.quick_old, "the quick view shows otherwise than on --old, first: %r" % (diff[0],))
         seen, unseen = self.ids["ete"], self.ids["dup"]
         s1, _ = self.stack.request("GET", "/overview/cases/%d" % seen, key=self.user2_key)
         s2, _ = self.stack.request("GET", "/overview/cases/%d" % unseen, key=self.user2_key)
@@ -746,8 +779,8 @@ class Run:
     def a14(self):
         a, st = self.a, self.stack
         p = a.overview()
-        st.docker("stop", st.app)
         try:
+            st.stop_app()
             a.refresh()
             try:
                 text, children = a.table_error(20000)
@@ -801,8 +834,8 @@ class Run:
             expect(counted(mark, what), "%s did not count" % what)
         # A counting draw that fails: the next sort counts, and the page click after it does not.
         a.overview()
-        st.docker("stop", st.app)
         try:
+            st.stop_app()
             a.search("iw2x")  # more cases than a page, so that the next page click has a page to go to
         finally:
             st.restart_app()
@@ -838,6 +871,18 @@ class Run:
         p.locator("#overview_table_paginate .paginate_button.next").first.click()
         a.settle()
         expect(not counted(mark, "the page click after it"), "the page click after the overtaking sort counted again")
+
+    def a16(self):
+        """C18: values the route does not allow answer 400 in IRIS's envelope, a NUL in the search
+        and in a filter included, and a request after them answers 200."""
+        st = self.stack
+        for query in ("length=7", "order=tags", "dir=up", "start=-1", "filter_tasks=1",
+                      "search=a%00b", "filter_title=a%00b"):
+            status, answer = st.request("GET", "/overview/cases?" + query)
+            envelope = isinstance(answer, dict) and answer.get("status") == "error"
+            expect(status == 400 and envelope, "%s answers %d%s" % (query, status, "" if envelope else ", not in IRIS's envelope"))
+        status, _ = st.request("GET", "/overview/cases?search=a")
+        expect(status == 200, "the request after them answers %d" % status)
 
     def e1(self):
         st, a = self.stack, self.a
@@ -1007,6 +1052,7 @@ class Run:
         self.a.toggle("Outcome")
         self.a.case(self.ids["sum_a"])
         self.cells_old = self.cells(self.r)
+        self.quick_old = self.quick_view(self.r)[0]
         self.filter_old = self.filter_answers()
 
         print("-- swap to %s" % self.image, flush=True)
@@ -1016,11 +1062,11 @@ class Run:
         self.check("A1", "new", "the Overview asks the server for one page, in the page sizes of 2.4.29", self.a1)
         self.check("A2", "same", "the information line counts the cases seen, and those a search or filter finds", self.a2)
         self.check("A3", "new", "the newest case first; each column sorts by its key, ties by case number", self.a3)
-        self.check("A4", "same", "the search: words in any column, quotes, letter case, characters read literally", self.a4)
+        self.check("A4", "same", "the search: words in any column, a hidden one too, quotes, letter case, characters read literally", self.a4)
         self.check("A5", "new", "a filter reads its text literally; Tags matches a whole tag; Tasks has no field", self.a5)
         self.check("A6", "new", "six characters typed at once send one request; no SearchBuilder", self.a6)
         self.check("A7", "same", "the cells render as on --old; the column control and its choice work", self.a7)
-        self.check("A8", "new", "the quick view fetches its case and shows the fields of 2.4.29", self.a8)
+        self.check("A8", "new", "the quick view fetches its case and shows what --old shows for it", self.a8)
         self.u = AppProfile(self, "u", user="second", password=self.user2_password)
         self.check("A9", "same", "a user sees exactly their cases, each once, none without an owner", self.a9)
         self.check("A10", "new", "a query stopped at 30 seconds shows an error, and the next request runs", self.a10)
@@ -1028,6 +1074,7 @@ class Run:
         self.check("A13", "new", "empty values first ascending and last descending, ties by case number", self.a13)
         self.check("A14", "new", "an answer that is not IRIS's shows its status, as text", self.a14)
         self.check("A15", "new", "the page keeps the numbers it counted for the switch, search and filters", self.a15)
+        self.check("A16", "new", "values the route does not allow answer 400, a NUL in the search or a filter included", self.a16)
         self.check("E1", "new", "a sync of text outside ASCII without a change posts nothing", self.e1)
         self.check("E2", "new", "a change on the server with no local change replaces the text", self.e2)
         self.check("E3", "new", "a conflict: the message, the clipboard, then the server's description", self.e3)
