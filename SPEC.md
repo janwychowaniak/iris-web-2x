@@ -46,7 +46,9 @@ settle them as C24 and C25, round 22, `query-22`, which reads rounds 20 and 21 a
 nothing, with `reply-22`, which ends step 3, and round 23, `query-23`, which verifies step 3 on a
 fresh clone of `e40915c` and accepts the local build so far: K2 to K7 and K13 hold, while K11 and
 K12 wait for the owner's word on the consumer's side, and round 24, `query-24`, in which K11 and
-K12 hold and the consumer accepts the local build, K2 to K7 and K11 to K14.
+K12 hold and the consumer accepts the local build, K2 to K7 and K11 to K14, with `reply-24`,
+which begins step 4 and puts a correction of A14 to the consumer, and round 25, `query-25`,
+which takes it as C26.
 
 | ID | Decision | Status | Round |
 |---|---|---|---|
@@ -108,6 +110,7 @@ K12 hold and the consumer accepts the local build, K2 to K7 and K11 to K14.
 | C23 | A check of C19: with a table owned by another role, a start ends `not ready` naming it and no ready line comes at a later check; once the table is the role's own again, the next start is ready (§9.4, I16) | agreed | 19 |
 | C24 | Where `check-app.py` stops the app (A14, A15), the stack first repeats a request through nginx until it answers 502 within a few seconds, a 504 taken on the way, and prints what each answered: the first request after the stop waits until the kernel gives up on the app's address, at times past nginx's 60 s connect timeout (§9.3) | agreed | 21 |
 | C25 | `check-ui.py`'s T12 to T15 read the start log's lines of the module `configuration` alone, where the defaults are logged, since the upkeep's lines begin with the same prefix (§9.2) | agreed | 21 |
+| C26 | A14 draws the table again between its parts, Refresh with its data and rows expected, so that its second part reads the error its own request draws; on GitHub it read the first part's error (§9.3) | agreed | 25 |
 
 ## 3. What IRIS 2.4.29 does
 
@@ -523,7 +526,7 @@ through nginx until it answers 502 within a few seconds, and prints what each an
 | A11 | same | `GET /overview/filter` answers as on `--old`, for the same database |
 | A12 | same | Tasks is not searched: `0.25`, the share of a case with one task of four done, finds nothing, on 2.4.29 too (§3) |
 | A13 | new | Empty and missing values come first in ascending order and last in descending, ties among them by case number descending, on Classification (cases without one) and on Tasks (cases without tasks, and one whose tasks all have other statuses) |
-| A14 | new | With the app stopped, Refresh shows nginx's 502 in the table as `HTTP 502 Bad Gateway`, as text; with nginx stopped, `no answer from the server`; with both running again, Refresh shows the rows |
+| A14 | new | With the app stopped, Refresh shows nginx's 502 in the table as `HTTP 502 Bad Gateway`, as text; with the app running again, Refresh shows the rows; with nginx stopped, `no answer from the server`; with both running again, Refresh shows the rows (C26) |
 | A15 | new | A page click, a page size and a sort send `counts=false` and keep the numbers; a search, a filter, the switch and Refresh count again; after a counting draw that fails (the app stopped) and after one that a newer draw overtakes, the next page click and the next sort count (W1, C8) |
 | A16 | new | Values §4.1 does not allow answer 400 in IRIS's envelope: a page size, an order of Tags, a direction, a start, a filter of Tasks, and a NUL in the search and in a filter; a request after them answers 200 (C18) |
 | E1 | new | With a description holding text outside ASCII and mixed line endings, a sync without a change posts nothing and logs no update |
