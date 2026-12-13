@@ -45,7 +45,8 @@ which puts two corrections of tests to the consumer, round 21, `query-21` with `
 settle them as C24 and C25, round 22, `query-22`, which reads rounds 20 and 21 and vetoes
 nothing, with `reply-22`, which ends step 3, and round 23, `query-23`, which verifies step 3 on a
 fresh clone of `e40915c` and accepts the local build so far: K2 to K7 and K13 hold, while K11 and
-K12 wait for the owner's word on the consumer's side.
+K12 wait for the owner's word on the consumer's side, and round 24, `query-24`, in which K11 and
+K12 hold and the consumer accepts the local build, K2 to K7 and K11 to K14.
 
 | ID | Decision | Status | Round |
 |---|---|---|---|
