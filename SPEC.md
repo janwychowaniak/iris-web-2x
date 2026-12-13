@@ -47,8 +47,12 @@ nothing, with `reply-22`, which ends step 3, and round 23, `query-23`, which ver
 fresh clone of `e40915c` and accepts the local build so far: K2 to K7 and K13 hold, while K11 and
 K12 wait for the owner's word on the consumer's side, and round 24, `query-24`, in which K11 and
 K12 hold and the consumer accepts the local build, K2 to K7 and K11 to K14, with `reply-24`,
-which begins step 4 and puts a correction of A14 to the consumer, and round 25, `query-25`,
-which takes it as C26.
+which begins step 4 and puts a correction of A14 to the consumer, round 25, `query-25`, which
+takes it as C26, with `reply-25`, which ends step 4 and puts the tag message to the consumer,
+round 26, `query-26`, which finds it right, with `reply-26` after the release, and round 27,
+`query-27`, which accepts the published image and the archive, K1 to K3, K5 and K8 to K10,
+the README's scale result waiting for the rest of step 5, and reports T15 of `check-ui.py`
+failing once in CI on `7a0b541`.
 
 | ID | Decision | Status | Round |
 |---|---|---|---|
