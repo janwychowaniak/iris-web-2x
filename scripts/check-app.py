@@ -790,6 +790,9 @@ class Run:
             st.restart_app()
         expect(text == ERROR + "HTTP 502 Bad Gateway" and children == 0,
                "with the app stopped the table shows %r (%d element(s))" % (text, children))
+        # The table shows rows again before nginx stops, so that the error read next is the new one.
+        a.refresh(wait=True)
+        expect(len(a.rows()) > 0, "Refresh shows no rows once the app runs again")
         st.docker("stop", st.nginx)
         try:
             a.refresh()
