@@ -15,12 +15,13 @@ The image Id is what a host compares after `docker load` of a release file. On
 Docker's default `overlay2` image store, it is the digest of the image's
 configuration, which the archive carries byte for byte (see the README).
 
-## 2.4.29-4 — YYYY-MM-DD
+## 2.4.29-4 — 2026-12-13
 
-`ghcr.io/janwychowaniak/iris-web-2x@sha256:<digest>`
+`ghcr.io/janwychowaniak/iris-web-2x@sha256:aa35381a8ee62e4b550f8472af66c532c7eab4c2dfe63906953c2a513170b984`
 
-Image Id (configuration digest) `sha256:<image Id>`, after a pull and after `docker load` of
-the release file alike. Python <version>. Base
+Image Id (configuration digest)
+`sha256:3eb6d4012a59c395b00d9e28e3a8051f5a784cc1abe7fd385a49bc5f159ec1af`, after
+a pull and after `docker load` of the release file alike. Python 3.9.25. Base
 `ghcr.io/dfir-iris/iriswebapp_app@sha256:d7d23026bdde593278075821d3abc8649fe28d618d5784cc9875bd7a3d05699b`.
 
 DFIR-IRIS 2.4.29 (ghcr.io/dfir-iris/iriswebapp_app@sha256:d7d23026bdde593278075821d3abc8649fe28d618d5784cc9875bd7a3d05699b) with:
