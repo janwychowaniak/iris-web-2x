@@ -42,8 +42,10 @@ from the first runs of step 3, round 18, `query-18` with `reply-18`, which settl
 and C21 and put C19 to the consumer, round 19, `query-19` with `reply-19`, which settle C19, C22
 and C23, round 20, `query-20`, which reads rounds 17 to 19 and vetoes nothing, with `reply-20`,
 which puts two corrections of tests to the consumer, round 21, `query-21` with `reply-21`, which
-settle them as C24 and C25, and round 22, `query-22`, which reads rounds 20 and 21 and vetoes
-nothing.
+settle them as C24 and C25, round 22, `query-22`, which reads rounds 20 and 21 and vetoes
+nothing, with `reply-22`, which ends step 3, and round 23, `query-23`, which verifies step 3 on a
+fresh clone of `e40915c` and accepts the local build so far: K2 to K7 and K13 hold, while K11 and
+K12 wait for the owner's word on the consumer's side.
 
 | ID | Decision | Status | Round |
 |---|---|---|---|
