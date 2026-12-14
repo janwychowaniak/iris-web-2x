@@ -1,0 +1,45 @@
+name: ui-repeat
+# The browser test (scripts/check-ui.py) run again and again on a published image, with --old on
+# 2.4.29-2 as CI runs it: started by hand, never on a push. It stops at the first run that fails,
+# whose lines name what did not come, or after the runs asked for.
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: "How many runs at most"
+        type: number
+        default: 30
+      image:
+        description: "The image under test; empty for the published image of this commit's VERSION"
+        type: string
+        default: ""
+permissions: { contents: read }
+
+jobs:
+  repeat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+      PREVIOUS: ghcr.io/janwychowaniak/iris-web-2x@sha256:66d0e876b6384a22aff36e34a2538b1fac2da0b1be76bc74cc25865357fefeeb
+      RUNS: ${{ inputs.runs }}
+      ASKED: ${{ inputs.image }}
+    steps:
+      - uses: actions/checkout@v5
+      # The browser test's tool, its hashes checked, in a virtual environment, as in CI.
+      - name: Playwright for the browser test, pinned with hashes
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ui"
+          "$RUNNER_TEMP/ui/bin/pip" install --quiet --require-hashes --no-deps -r scripts/check-ui-requirements.txt
+      - name: The browser test, again and again
+        run: |
+          case "$RUNS" in ''|*[!0-9]*|0) echo "::error::runs must be a whole number above 0"; exit 1;; esac
+          image=${ASKED:-$IMAGE:$(cat VERSION)}
+          for i in $(seq 1 "$RUNS"); do
+            echo "-- run $i of $RUNS on $image"
+            if ! "$RUNNER_TEMP/ui/bin/python" -I scripts/check-ui.py "$image" --old "$PREVIOUS"; then
+              echo "::error::run $i of $RUNS failed; its lines are above"
+              exit 1
+            fi
+          done
+          echo "$RUNS run(s) passed"

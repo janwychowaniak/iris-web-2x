@@ -25,6 +25,16 @@ its hashes checked, into a virtual environment, as CI does:
     <dir>/bin/pip install --require-hashes --no-deps -r scripts/check-ui-requirements.txt
     <dir>/bin/python -I scripts/check-ui.py ...
 
+A wait that runs out fails its check with one line that names what did not come, then what
+became of the request it depends on (no answer, an error status, a failure, an answer the page
+does not show, or none sent), where the page is and what it shows, its other requests that
+failed, were answered with an error or have no answer, and the errors its scripts raised; a
+page that gives no answer about its state is named so. Any other action that runs out names
+what it waited for and each open page's requests amiss. The end of the app's log and of
+nginx's, and the database's sessions, follow on lines of their own, since the containers go
+at the end of the run. T17 forces such a wait at each run, the Overview's script refused, and
+checks its line.
+
 Every secret is generated here, kept in a file only this run reads, masked in the GitHub
 Actions log, and never printed: output that may carry one is redacted first. Containers and
 the network are named iw2x-ui-<pid>-* and removed on exit, with their anonymous volumes.
@@ -48,7 +58,9 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlsplit
 
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import sync_playwright
 
 DB_IMAGE = ("ghcr.io/dfir-iris/iriswebapp_db"
@@ -87,9 +99,55 @@ CONTROL = '[title="Toggle columns"]'
 COLLECTION = ".dt-button-collection"  # it holds the list, but has no size of its own: the list
 ITEMS = COLLECTION + " .buttons-columnVisibility"  # is absolutely positioned, so it is seen by its items
 
+TIMEOUT = 20000  # milliseconds: every action's and wait's limit, but where a check sets its own
+STATE_TIMEOUT = 5000  # how long a page may take to say what it shows, once a wait has run out
+FORCED_TIMEOUT = 5000  # T17's forced wait
+# The Overview's data: one page from the server since 2.4.29-4, every case at once before.
+OVERVIEW_DATA = ("GET /overview/cases", "GET /overview/filter")
+# What a page shows of what the waits look for, read once one has run out: where it is, the
+# Overview's table and a note's label.
+PROBE = """() => {
+    const s = {path: location.pathname + location.search};
+    const table = document.getElementById('overview_table');
+    if (table) {
+        let ready = false;
+        try { ready = typeof OverviewTable !== 'undefined'; } catch (e) { }
+        s.table = ready;
+        if (ready) {
+            try { s.rows = OverviewTable.data().count(); } catch (e) { s.rows = -1; }
+        }
+        const p = document.getElementById('overview_table_processing');
+        s.processing = !!p && getComputedStyle(p).display !== 'none';
+        const body = table.querySelector('tbody');
+        s.body = body ? body.innerText.replace(/\\s+/g, ' ').trim().slice(0, 120) : '';
+    }
+    const label = document.getElementById('currentNoteIDLabel');
+    if (label) {
+        s.label = (label.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 60);
+    }
+    return s;
+}"""
+SESSIONS = ("SELECT pid, application_name, state, wait_event_type, wait_event,"
+            " date_trunc('millisecond', now() - xact_start), date_trunc('millisecond', now() - query_start),"
+            " left(regexp_replace(query, '\\s+', ' ', 'g'), 100) FROM pg_stat_activity"
+            " WHERE backend_type = 'client backend' AND pid <> pg_backend_pid() ORDER BY pid")
+
 
 class Failed(Exception):
     pass
+
+
+class RanOut(Failed):
+    """A wait or an action that ran out of time: the server's side follows its line."""
+
+
+def seconds(ms):
+    return "%d s" % (ms // 1000) if ms % 1000 == 0 else "%.1f s" % (ms / 1000)
+
+
+def where(url):
+    parts = urlsplit(url)
+    return parts.path + ("?" + parts.query if parts.query else "") if parts.path else url
 
 
 def expect(ok, detail):
@@ -238,12 +296,86 @@ class Stack:
         subprocess.run(["docker", "network", "rm", self.net], capture_output=True)
 
 
+class Traffic:
+    """A profile's pages as the browser saw them: each page's requests to the app since its
+    document began, with the status or the failure that ended each, and the errors its scripts
+    raised. The handlers only record, and never raise into Playwright's dispatch."""
+
+    def __init__(self, ctx, base):
+        self.base, self.pages = base, {}
+        ctx.on("page", self._watch)
+        for page in ctx.pages:
+            self._watch(page)
+
+    def _watch(self, page):
+        self.pages[page] = {"requests": [], "errors": [], "document": None}
+        page.on("request", lambda r: self._sent(page, r))
+        page.on("response", lambda r: self._ended(page, r.request, status=r.status))
+        page.on("requestfailed", lambda r: self._ended(page, r, failure=r.failure or "failed"))
+        page.on("pageerror", lambda e: self._error(page, e))
+        page.on("framenavigated", lambda f: self._navigated(page, f))
+        page.on("close", lambda _: self.pages.pop(page, None))
+
+    def _sent(self, page, r):
+        try:
+            doc = self.pages.get(page)
+            if doc is not None and r.url.startswith(self.base):
+                rec = {"request": r, "what": "%s %s" % (r.method, urlsplit(r.url).path), "sent": time.time(),
+                       "status": None, "failure": None, "ended": None}
+                doc["requests"].append(rec)
+                if r.is_navigation_request() and r.frame.parent_frame is None:
+                    doc["document"] = rec
+        except Exception:
+            pass
+
+    def _ended(self, page, r, status=None, failure=None):
+        try:
+            for rec in reversed(self.pages.get(page, {"requests": []})["requests"]):
+                if rec["request"] is r:
+                    rec.update(status=status, failure=failure, ended=time.time())
+                    break
+        except Exception:
+            pass
+
+    def _error(self, page, e):
+        try:
+            self.pages[page]["errors"].append(" ".join(("%s: %s" % (e.name, e.message)).split())[:120])
+        except Exception:
+            pass
+
+    def _navigated(self, page, frame):
+        """A new document in the page, after a request for one: its own request stays, the rest
+        goes. A navigation within the document (the history API, an anchor) changes nothing."""
+        try:
+            doc = self.pages.get(page)
+            if doc is not None and frame.parent_frame is None and doc["document"] is not None:
+                doc["requests"], doc["errors"], doc["document"] = [doc["document"]], [], None
+        except Exception:
+            pass
+
+    @staticmethod
+    def told(rec, now):
+        if rec["failure"]:
+            return "%s failed after %.1f s: %s" % (rec["what"], rec["ended"] - rec["sent"], rec["failure"])
+        if rec["status"] is None:
+            return "%s, sent %.1f s before, has no answer" % (rec["what"], now - rec["sent"])
+        return "%s answered %d after %.1f s" % (rec["what"], rec["status"], rec["ended"] - rec["sent"])
+
+    def amiss(self, page):
+        """The page's requests that failed, were answered with an error status, or have no answer
+        but Socket.IO's, whose polling waits by design."""
+        return [r for r in self.pages.get(page, {"requests": []})["requests"]
+                if r["failure"] or (r["status"] or 0) >= 400
+                or (r["status"] is None and "/socket.io/" not in r["what"])]
+
+
 class Profile:
     """One browser profile on disk, signed in as the administrator, for the whole run."""
 
     def __init__(self, run, name):
         self.run, self.name = run, name
         self._launch()
+        run.profiles.append(self)
         self.login()
 
     def _launch(self):
@@ -256,13 +388,77 @@ class Profile:
         else:
             kwargs["channel"] = "chrome"
         self.ctx = run.pw.chromium.launch_persistent_context(**kwargs)
-        self.ctx.set_default_timeout(20000)
+        self.set_timeout(TIMEOUT)
+        self.traffic = Traffic(self.ctx, run.stack.base)
         self.page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
+
+    def set_timeout(self, ms):
+        self.timeout = ms
+        self.ctx.set_default_timeout(ms)
 
     def restart(self):
         """The browser closes and starts again on the same profile, with what it keeps on disk."""
         self.ctx.close()
         self._launch()
+
+    # A wait that runs out, and why
+
+    def wait(self, page, what, expression, arg=None, depends=(), timeout=None):
+        """Until the expression holds in the page. When it does not in time, the check fails with
+        one line: what did not come, what became of the request it depends on, the page's state,
+        its other requests amiss and the errors its scripts raised."""
+        timeout = timeout or self.timeout
+        try:
+            page.wait_for_function(expression, arg=arg, timeout=timeout)
+        except PlaywrightTimeout:
+            raise RanOut("%s did not come within %s: %s" % (what, seconds(timeout), self.why(page, depends)))
+
+    def why(self, page, depends=()):
+        now = time.time()
+        doc = self.traffic.pages.get(page, {"requests": [], "errors": []})
+        parts, mine, shown = [], None, False
+        if depends:
+            matching = [r for r in doc["requests"] if r["what"] in depends]
+            if matching:
+                mine = matching[-1]
+                answered = not mine["failure"] and mine["status"] is not None and mine["status"] < 400
+                parts.append(Traffic.told(mine, now) + (", and the page does not show it" if answered else ""))
+                shown = answered
+            else:
+                parts.append(("no %s was sent" % depends[0]) if len(depends) == 1 else
+                             "neither %s was sent" % " nor ".join(depends))
+        parts.append(self.state(page))
+        others = [Traffic.told(r, now) for r in self.traffic.amiss(page) if r is not mine]
+        parts += others[:3] + (["%d more request(s) amiss" % (len(others) - 3)] if len(others) > 3 else [])
+        if doc["errors"]:
+            parts.append("its scripts raised %s" % " | ".join(doc["errors"][:2]))
+        elif shown:
+            parts.append("its scripts raised no error")
+        return "; ".join(parts)
+
+    def state(self, page):
+        try:
+            s = page.wait_for_function(PROBE, timeout=STATE_TIMEOUT, polling=100).json_value()
+        except PlaywrightTimeout:
+            return "the page gave no answer about its state within %s" % seconds(STATE_TIMEOUT)
+        except Exception as e:
+            return "the page gave no answer about its state: %s" % first_line(e)
+        out = "the page is %s" % s["path"]
+        if "table" in s:
+            rows = s.get("rows", 0)
+            if not s["table"]:
+                out += ", its table is not set up"
+            elif rows > 0:
+                out += ", its table holds %d row(s)" % rows
+            elif rows < 0:
+                out += ", its table's rows cannot be read"
+            else:
+                out += ", its table holds no row and reads %r" % s.get("body", "")
+            if s.get("processing"):
+                out += " and shows its processing indicator"
+        if "label" in s:
+            out += (", its note's label reads %r" % s["label"]) if s["label"] else ", its note's label is empty"
+        return out
 
     def login(self):
         p = self.page
@@ -293,8 +489,8 @@ class Profile:
     def overview(self, page=None):
         p = page or self.page
         self.goto(p, OVERVIEW)
-        p.wait_for_function("() => typeof OverviewTable !== 'undefined'"
-                            " && OverviewTable.data().count() > 0")
+        self.wait(p, "the Overview's rows", "() => typeof OverviewTable !== 'undefined'"
+                  " && OverviewTable.data().count() > 0", depends=OVERVIEW_DATA)
         return p
 
     def shown(self, page=None):
@@ -312,8 +508,8 @@ class Profile:
         the server waits before it asks, then until DataTables' processing indicator is gone."""
         p = page or self.page
         p.wait_for_timeout(700)
-        p.wait_for_function("() => { const e = document.getElementById('overview_table_processing');"
-                            " return !e || getComputedStyle(e).display === 'none'; }")
+        self.wait(p, "the table's draw", "() => { const e = document.getElementById('overview_table_processing');"
+                  " return !e || getComputedStyle(e).display === 'none'; }", depends=OVERVIEW_DATA)
 
     def has_control(self, timeout=5000):
         try:
@@ -340,9 +536,8 @@ class Profile:
         before = self.shown()
         items = self.open_control()
         items.filter(has_text=re.compile(r"^\s*%s\s*$" % re.escape(title))).first.click()
-        self.page.wait_for_function("b => Array.from(document.querySelectorAll("
-                                    "'#overview_table thead tr:not(.filters) th')).length"
-                                    " !== b", arg=len(before))
+        self.wait(self.page, "the header with %s toggled" % title, "b => Array.from(document.querySelectorAll("
+                  "'#overview_table thead tr:not(.filters) th')).length !== b", arg=len(before))
         self.close_control()
 
     def default_columns(self):
@@ -372,8 +567,8 @@ class Profile:
     def open_note(self, note_id):
         p = self.page
         p.locator("#note-%d > a" % note_id).first.click()
-        p.wait_for_function("n => (document.getElementById('currentNoteIDLabel').textContent"
-                            " || '').startsWith('#' + n + ' ')", arg=note_id)
+        self.wait(p, "note %d's label" % note_id, "n => (document.getElementById('currentNoteIDLabel').textContent"
+                  " || '').startsWith('#' + n + ' ')", arg=note_id, depends=("GET /case/notes/%d" % note_id,))
         p.wait_for_timeout(300)
 
     def editor(self):
@@ -396,6 +591,8 @@ class Profile:
 
     def close(self):
         self.ctx.close()
+        if self in self.run.profiles:
+            self.run.profiles.remove(self)
 
 
 class Run:
@@ -405,16 +602,63 @@ class Run:
         self.old = args.control or args.old
         self.stack = Stack(work)
         self.results = []
+        self.profiles = []  # the profiles open
 
     def check(self, tid, kind, text, fn):
+        server = []
         try:
             fn()
             ok, detail = True, ""
         except Exception as e:  # a check fails on any error, and the run goes on
+            if isinstance(e, PlaywrightTimeout):
+                e = RanOut(self.timed_out(e))
             ok, detail = False, self.stack.redact(first_line(e))
+            if isinstance(e, RanOut):
+                server = self.server_side()
         self.results.append((tid, kind, ok))
         print("%s [%s]%s %s %s%s" % ("ok  " if ok else "FAIL", kind, " " if kind == "new" else "",
                                      tid, text, "" if ok else ": " + detail), flush=True)
+        for line in server:
+            print("     | " + line, flush=True)
+
+    def timed_out(self, e):
+        """The line of an action that ran out in Playwright: what it waited for, as its own log says,
+        then each open profile's pages with their requests amiss and their scripts' errors."""
+        lines = [l.strip() for l in str(e).strip().splitlines()]
+        head = (lines[0] if lines else type(e).__name__).rstrip(".")
+        waiting = next((l.lstrip("- ") for l in lines[1:]
+                        if l.lstrip("- ").startswith(("waiting for", "navigating to"))), "")
+        parts, now = [head + (", " + waiting if waiting else "")], time.time()
+        for p in self.profiles:
+            for page, doc in list(p.traffic.pages.items()):
+                amiss = [Traffic.told(r, now) for r in p.traffic.amiss(page)]
+                amiss = amiss[:3] + (["%d more request(s) amiss" % (len(amiss) - 3)] if len(amiss) > 3 else [])
+                errors = ["its scripts raised %s" % " | ".join(doc["errors"][:2])] if doc["errors"] else []
+                parts.append("profile %s on %s: %s" % (p.name, where(page.url), "; ".join(amiss + errors) or "nothing amiss"))
+        return "; ".join(parts)
+
+    def server_side(self):
+        """What the server held when a wait ran out, as lines of their own: the end of the app's log
+        and of nginx's two logs, and the database's sessions. Only this tells the image from the
+        rest, and the containers go at the end of the run."""
+        stack, out = self.stack, []
+        for title, args in [
+                ("the app's log, its last 30 lines", ["logs", "--tail", "30", stack.app]),
+                ("nginx's error log, its last 15 lines",
+                 ["exec", stack.nginx, "tail", "-n", "15", "/var/log/nginx/audit_platform_error.log"]),
+                ("nginx's access log, its last 15 lines but those of the static files served",
+                 ["exec", stack.nginx, "sh", "-c", "grep -v -E '\"GET /static/[^\"]*\" (200|304) '"
+                  " /var/log/nginx/audit_platform_access.log | tail -n 15"]),
+                ("the database's sessions",
+                 ["exec", stack.db, "psql", "-U", "postgres", "-d", "iris_db", "-AtF", " | ", "-c", SESSIONS])]:
+            try:
+                r = subprocess.run(["docker", *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   text=True, timeout=20)
+                lines = [l[:300] for l in stack.redact(r.stdout).splitlines()] or ["(nothing)"]
+            except subprocess.TimeoutExpired:
+                lines = ["(no answer within 20 s)"]
+            out += [title + ":"] + ["  " + l for l in lines]
+        return out
 
     def setup(self):
         api = self.stack.api
@@ -598,7 +842,8 @@ class Run:
         p.locator("#caseViewModal").wait_for(state="hidden")
         a.overview()
         p.get_by_text("Show closed cases").first.click()
-        p.wait_for_function("n => OverviewTable.page.info().recordsDisplay === n", arg=open_rows + CLOSED)
+        a.wait(p, "the count of all %d cases" % (open_rows + CLOSED), "n => OverviewTable.page.info().recordsDisplay"
+               " === n", arg=open_rows + CLOSED, depends=OVERVIEW_DATA)
         expect(p.locator("#overviewTableTitle").inner_text().strip() == "All cases",
                "the switch did not show all cases")
         expect(not p.locator(".buttons-csv, .buttons-copy, .buttons-html5").count()
@@ -630,8 +875,9 @@ class Run:
         a.open_note(self.note2)
         expect(not a.editor(), "another note opens with its editor")
         a.page.reload()
-        a.page.wait_for_function("n => (document.getElementById('currentNoteIDLabel').textContent"
-                                 " || '').startsWith('#' + n + ' ')", arg=self.note2)
+        a.wait(a.page, "note %d's label after the reload" % self.note2, "n => (document.getElementById("
+               "'currentNoteIDLabel').textContent || '').startsWith('#' + n + ' ')", arg=self.note2,
+               depends=("GET /case/notes/%d" % self.note2,))
         a.page.wait_for_timeout(300)
         expect(not a.editor(), "after a reload the note opens with its editor")
         a.logout()
@@ -653,9 +899,9 @@ class Run:
         a.round_button()
         p.locator("#directory-%d > a" % self.directory).first.click(button="right")
         p.locator(".dropdown-menu.show").get_by_text("Add note", exact=True).first.click()
-        p.wait_for_function("n => { const t = document.getElementById('currentNoteIDLabel').textContent"
-                            " || ''; return t.startsWith('#') && !t.startsWith('#' + n + ' '); }",
-                            arg=self.note1)
+        a.wait(p, "the created note's label", "n => { const t = document.getElementById('currentNoteIDLabel')"
+               ".textContent || ''; return t.startsWith('#') && !t.startsWith('#' + n + ' '); }",
+               arg=self.note1, depends=("POST /case/notes/add",))
         p.wait_for_timeout(500)
         expect(a.editor(), "the created note opens with its editor hidden")
         a.open_note(self.note2)
@@ -691,8 +937,8 @@ class Run:
         while mark not in self.stack.api("GET", "/case/notes/%d?cid=1" % self.note1)["note_content"]:
             expect(time.time() < deadline, "typing did not save the note")
             time.sleep(1)
-        d.page.wait_for_function("m => document.getElementById('targetDiv').textContent.includes(m)",
-                                 arg=mark, timeout=15000)
+        d.wait(d.page, "the saved text in the second session", "m => document.getElementById('targetDiv')"
+               ".textContent.includes(m)", arg=mark, timeout=15000)
         a.page.click("a[onclick='load_note_revisions()']")
         a.page.locator("#noteModificationHistoryModal").wait_for(state="visible")
         revisions = a.page.locator("#revisionList li").count()
@@ -752,6 +998,35 @@ class Run:
         a.notes(self.note1)
         expect(a.editor(), "a note opens with its editor hidden")
 
+    # The line of a wait that runs out, on any image.
+
+    def t17(self):
+        """A wait forced to run out, the Overview's script refused, and the line it gives; then the
+        server's side, read as a failed check reads it."""
+        e = Profile(self, "e")
+        try:
+            e.ctx.route(lambda url: urlsplit(url).path == SCRIPTS[0], lambda route: route.abort())
+            e.set_timeout(FORCED_TIMEOUT)
+            try:
+                e.overview()
+            except RanOut as x:
+                line = str(x)
+            else:
+                raise Failed("the Overview's rows came without its script")
+            for part in ("the Overview's rows did not come within %s: " % seconds(FORCED_TIMEOUT),
+                         "neither %s was sent" % " nor ".join(OVERVIEW_DATA), "its table is not set up",
+                         "GET %s failed after" % SCRIPTS[0]):
+                expect(part in line, "the line lacks %r: %s" % (part, line))
+            expect(line.startswith("the Overview's rows"), "the line does not begin with what did not come: %s" % line)
+        finally:
+            e.close()
+        lines = self.server_side()
+        titles = [l for l in lines if not l.startswith("  ")]
+        expect(len(titles) == 4, "the server's side has %d part(s)" % len(titles))
+        app, sessions = lines[1:lines.index(titles[1])], lines[lines.index(titles[3]) + 1:]
+        expect(app and not app[0].startswith("  ("), "the app's log was not read: %s" % app[:1])
+        expect(sessions and " | " in sessions[0], "the database's sessions were not read: %s" % sessions[:1])
+
     def main(self):
         stack = self.stack
         print("-- %s, the stock database and nginx; cases and notes" % self.old, flush=True)
@@ -794,6 +1069,8 @@ class Run:
         print("-- back to %s, still with the variables of T13" % self.old, flush=True)
         stack.swap(self.old, T13_ENV)
         self.check("T16", "same", "after the way back: no control, the columns and editor of 2.4.29", self.t16)
+        self.check("T17", "same", "a wait that runs out names what did not come and why; the server's side follows",
+                   self.t17)
         self.a.close()
         return self.verdict()
 
@@ -830,6 +1107,9 @@ def main():
     except Exception as e:
         text = run.stack.redact(str(e)) if run else str(e)
         print("FAIL the run stopped: %s" % text.strip())
+        if run and isinstance(e, (PlaywrightTimeout, RanOut)):
+            for line in run.server_side():
+                print("     | " + line)
         return 1
     finally:
         if run:

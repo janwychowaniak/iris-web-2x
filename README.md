@@ -435,7 +435,9 @@ The Dockerfile builds with the classic builder. Each script below runs in CI
   where every check of the new behaviour must fail and every other pass. Its tool, Playwright
   for Python, is pinned with hashes in `scripts/check-ui-requirements.txt` and installed with
   the hashes checked into a virtual environment (the script's docstring has the commands); it
-  drives Google Chrome, or the Chromium-family browser `--browser` names.
+  drives Google Chrome, or the Chromium-family browser `--browser` names. A wait that runs out
+  names what did not come and why, the end of the app's and nginx's logs and the database's
+  sessions following; T17 forces such a wait at each run and checks its line.
 - `scripts/check-app.py <image> --old <image>`: the Overview paged by the server, a new tag
   added twice at once and the summary editor's conflicts, in a browser and through IRIS's API,
   with the swap from `--old` and the way back; CI runs it with `--old` set to `2.4.29-3`, and
@@ -447,6 +449,10 @@ The Dockerfile builds with the classic builder. Each script below runs in CI
 The scale test, `scripts/check-scale.py <image> --control <image>`, builds its two databases
 (about 9 GB) and runs by hand only, in
 [`.github/workflows/scale.yml`](.github/workflows/scale.yml), never on a push.
+
+The browser test also runs again and again by hand, never on a push, on a published image in
+[`.github/workflows/ui-repeat.yml`](.github/workflows/ui-repeat.yml): it stops at the first run
+that fails, or after the runs asked for.
 
 Secret scanning runs as git hooks (`git config core.hooksPath .githooks`, once per clone)
 and in CI.
