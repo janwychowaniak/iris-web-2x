@@ -52,7 +52,10 @@ takes it as C26, with `reply-25`, which ends step 4 and puts the tag message to 
 round 26, `query-26`, which finds it right, with `reply-26` after the release, and round 27,
 `query-27`, which accepts the published image and the archive, K1 to K3, K5 and K8 to K10,
 the README's scale result waiting for the rest of step 5, and reports T15 of `check-ui.py`
-failing once in CI on `7a0b541`.
+failing once in CI on `7a0b541`, with `reply-27`, which finds that failure not reproduced in ten
+local runs and puts a change of `check-ui.py` to the consumer at the owner's request for its view,
+and round 28, `query-28`, which gives that view (C27 to C29), after which the owner settles W6 and
+W7 as the maintainer and the consumer recommend, and Z24 and Z25 stand.
 
 | ID | Decision | Status | Round |
 |---|---|---|---|
@@ -115,6 +118,13 @@ failing once in CI on `7a0b541`.
 | C24 | Where `check-app.py` stops the app (A14, A15), the stack first repeats a request through nginx until it answers 502 within a few seconds, a 504 taken on the way, and prints what each answered: the first request after the stop waits until the kernel gives up on the app's address, at times past nginx's 60 s connect timeout (§9.3) | agreed | 21 |
 | C25 | `check-ui.py`'s T12 to T15 read the start log's lines of the module `configuration` alone, where the defaults are logged, since the upkeep's lines begin with the same prefix (§9.2) | agreed | 21 |
 | C26 | A14 draws the table again between its parts, Refresh with its data and rows expected, so that its second part reads the error its own request draws; on GitHub it read the first part's error (§9.3) | agreed | 25 |
+| W6 | Every timeout a check of `check-ui.py` can meet names what did not come and why: each wait by its name, with what became of the request it depends on and the page's state; any other action by what it waited for, with each open page's requests amiss (§9.2) | agreed (owner) | 28 |
+| W7 | No more local runs for T15's failure; `check-ui.py` runs again and again on GitHub with the new lines, by hand, on the published image, until a run fails or the runs asked for pass (§9.2) | agreed (owner) | 28 |
+| Z24 | A check's verdict stays one line, and the waits keep their 20 s; the server's side follows it on lines of their own (C28) | agreed | 28 |
+| Z25 | Before the hand-over, variants outside the repository make each of T15's two waits run out for each outcome of C27, and each line names its outcome and no other | agreed | 28 |
+| C27 | A wait's line tells five outcomes apart: no answer; an error status or a failure; an answer the page does not show, with its scripts' errors; a request never sent, with the page's requests amiss, its scripts' included; a page that gives no answer about its state | agreed | 28 |
+| C28 | The server's side follows a timeout's verdict: the end of the app's log and of nginx's, and the database's sessions, since only they tell the image from the rest | agreed | 28 |
+| C29 | A wait forced to run out at every run checks its line, T17 | agreed | 28 |
 
 ## 3. What IRIS 2.4.29 does
 
@@ -499,6 +509,18 @@ It keeps its images, `--old` and `--control` on `2.4.29-2`. T7 no longer uses Se
 counts the rows from the information line, which both images show; its other checks stay. T12 to
 T15 read the start log's lines of the module `configuration` alone, where the defaults are
 logged, since the upkeep's lines begin with the same prefix (C25).
+
+After the release, for T15's one failure in CI (W6, W7, C27 to C29): a wait that runs out fails
+its check with one line that names what did not come, then what became of the request it depends
+on (no answer, an error status, a failure, an answer the page does not show, or none sent), where
+the page is and what it shows, its other requests amiss and its scripts' errors, or that the page
+gave no answer about its state; any other action that runs out names what it waited for and each
+open page's requests amiss. The end of the app's log, of nginx's error log and of its access log
+but the static files served, and the database's sessions follow on lines of their own. T17,
+`[same]`, refuses the Overview's script at each run, so that the Overview's wait runs out, and
+checks its line and that the server's side reads. `.github/workflows/ui-repeat.yml` runs the
+test again and again by hand on the published image, with `--old` on `2.4.29-2`, until a run
+fails or the runs asked for pass.
 
 ### 9.3 `check-app.py <image> --old <image>`
 
