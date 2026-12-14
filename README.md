@@ -328,12 +328,12 @@ in 58 s (0.78 GB) and 412 s (7.65 GB). On the reference database:
 
 | | |
 |---|---|
-| R1: a page of the Overview | 8.9 to 18.3 ms (8.8 to 17.7 ms on 100,000 cases), each at least 29 ms under its allowance |
+| R1: a page of the Overview | 8.9 to 18.3 ms (8.8 to 17.7 ms on 100,000 cases), each at least 28.6 ms under its allowance |
 | R1: a case's summary | 4.5 and 4.7 ms |
 | R2: the last page | 125 ms, 302 ms with all cases |
 | R3: the counts of a draw | 80 to 366 ms, 207 to 1,009 ms with all cases |
 | R4: a sort, the search, a filter | at most 378 ms (the tag `all`) |
-| R5: the same with all cases | at most 1.5 s (Open date's filter that finds nothing) |
+| R5: the same with all cases | at most 1,535 ms (Open date's filter that finds nothing) |
 | R6: the app's memory and queries | rose 1 MB; no query held more case ids, or returned more rows, than a page |
 | A cheap request of another user | 13 ms during the slowest request, 12 ms alone |
 | The first start, without the indexes | ready after 336 s: the eight indexes built in 5.4 s at most, `cases` vacuumed in 277 s |
