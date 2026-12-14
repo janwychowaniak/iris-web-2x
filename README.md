@@ -323,6 +323,26 @@ of the Overview and a request within a case take no longer on the reference data
 times their time on 100,000 cases, or 30 ms more, and that the app's memory rises no more than
 that; its docstring has the requirements, R1 to R7.
 
+Its last run, on GitHub's `ubuntu-24.04` runner on the image of `2.4.29-4`, built the databases
+in 58 s (0.78 GB) and 412 s (7.65 GB). On the reference database:
+
+| | |
+|---|---|
+| R1: a page of the Overview | 8.9 to 18.3 ms (8.8 to 17.7 ms on 100,000 cases), each at least 29 ms under its allowance |
+| R1: a case's summary | 4.5 and 4.7 ms |
+| R2: the last page | 125 ms, 302 ms with all cases |
+| R3: the counts of a draw | 80 to 366 ms, 207 to 1,009 ms with all cases |
+| R4: a sort, the search, a filter | at most 378 ms (the tag `all`) |
+| R5: the same with all cases | at most 1.5 s (Open date's filter that finds nothing) |
+| R6: the app's memory and queries | rose 1 MB; no query held more case ids, or returned more rows, than a page |
+| A cheap request of another user | 13 ms during the slowest request, 12 ms alone |
+| The first start, without the indexes | ready after 336 s: the eight indexes built in 5.4 s at most, `cases` vacuumed in 277 s |
+| 999 rows changed in each table | no vacuum within 257 s, R2 and R3 up to 54 ms slower; one row more, each table vacuumed within 46 s |
+| A tenth more cases | the four tables vacuumed within 44 s |
+
+On `2.4.29-3` R1 and R6 fail: its Overview takes longer than 30 seconds on 100,000 cases, and
+its memory rises 456 MB within 120 seconds on the reference database.
+
 ## A new tag added twice at once
 
 In 2.4.29, two requests that create the same new tag at the same time race on the unique title,

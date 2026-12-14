@@ -62,7 +62,9 @@ hands over `86b8fe9`, and round 30, `query-30`, which checks it and finds nothin
 push, after which `main` is pushed and `ui-repeat.yml` started, and round 31, `query-31`, which
 reports CI red on `86b8fe9` at `check-app.py`'s first profile, settled on the owner's word (C37,
 C38), with `reply-31`, which reports CI green on `1e30551` and `ui-repeat.yml`'s 30 runs on
-`86b8fe9` passed.
+`86b8fe9` passed, and round 32, `query-32`, which checks `1e30551`, `check-app.py` included, and
+finds nothing open on `check-ui.py`, after which the owner closes T15 as unresolved and gives the
+word for the rest of step 5 (W9).
 
 | ID | Decision | Status | Round |
 |---|---|---|---|
@@ -141,6 +143,7 @@ C38), with `reply-31`, which reports CI green on `1e30551` and `ui-repeat.yml`'s
 | C36 | `ui-repeat.yml` reads `runs` as a decimal number and refuses one below 1 | agreed (owner) | 29 |
 | C37 | The base `Profile` adds itself to a run's list of open profiles only where the run keeps one: `check-app.py`, which builds its profiles on it with a `Run` of its own, keeps none, and CI on `86b8fe9` stopped at its first profile | agreed (owner) | 31 |
 | C38 | `check-app.py` stays as it is: its waits through the base `Profile`'s methods name what did not come, while its own three waits and its `check()` do not change, and no server's side follows its lines | agreed (owner) | 31 |
+| W9 | T15's one failure in CI stays unresolved: not reproduced in ten local runs and thirty on GitHub, and `check-ui.py` names its outcome if it comes again. The rest of step 5 follows: the scale test's last result in the README (§9.5), and this file removed | agreed (owner) | 32 |
 
 ## 3. What IRIS 2.4.29 does
 
@@ -714,6 +717,34 @@ once and runs on both images; either image may be left out. Its checks R1 to R7 
   took 8.1, 9.5, 3.9 and 2.7 s.
 - A tenth more cases, added in 91 s: `cases` was vacuumed within 4 s, in 35.5 s, and the other
   three within 71 to 75 s.
+
+**Step 4's result**, the last, on GitHub's `ubuntu-24.04` runner: `scale.yml`'s run `49161050243`
+on `8f6027e`, whose image has the release's content. It is the README's.
+
+- The databases built in 58 s (0.78 GB) and 412 s (7.65 GB); R1 and R6 hold on the image and fail
+  on the control.
+- R1 on the image: the pages took 8.9 to 18.3 ms on the reference database and 8.8 to 17.7 ms on
+  100,000 cases, the closest 29.4 ms under its allowance; the summaries of users 1 and 6 took 4.7
+  and 4.5 ms. R6: the memory rose 1 MB on either database, and the pass read 38 and 164 plans that
+  read cases, for 24 and 90 requests, none that R6 forbids.
+- The control: the summaries of users 1 and 6 took 206.9 and 207.5 ms, past the 59 ms allowed;
+  the Overview was cut after 30 seconds on 100,000 cases, and user 6's on the reference database;
+  the memory rose 456 MB within 120 seconds there and 337 MB on 100,000 cases, past the 404 MB
+  allowed.
+- The first start on the reference database, without the indexes: the eight built in 4.6 to 5.4 s
+  each (0.1 s on `case_tasks`); `cases` vacuumed in 277.0 s, `user_case_effective_access` in
+  19.8 s, `case_tags` in 2.8 s and `case_tasks` in 1.5 s; the ready line after 335.8 s. A start
+  after an interrupted build, which left no index invalid there, was ready 8 s after its container
+  started.
+- R2 125 ms, 302 ms switched on; R3's counts 80 to 366 ms, 207 to 1,009 ms switched on; R4 at most
+  378 ms (the tag `all`), R5 at most 1,535 ms (Open date's filter with no match). A cheap request
+  of user 2 took 13 ms during the slowest request of R2 to R5, 12 ms alone.
+- Z22: with 999 rows changed in each table, no run came in 257 s. By the method, R2 and R3 took 3
+  to 54 ms more than on the vacuumed tables; cold, the medians of three samples differed by +4,
+  +12 and +2 ms. One row more brought a run of each table within 36, 42, 46 and 46 s, which took
+  4.3, 5.9, 2.4 and 1.8 s.
+- A tenth more cases, added in 46 s: `cases` was vacuumed within 38 s, in 24.0 s, and the other
+  three within 40 to 44 s.
 
 ### 9.6 The checks of today
 
