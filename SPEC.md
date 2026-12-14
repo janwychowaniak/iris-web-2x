@@ -57,7 +57,11 @@ local runs and puts a change of `check-ui.py` to the consumer at the owner's req
 and round 28, `query-28`, which gives that view (C27 to C29), after which the owner settles W6 and
 W7 as the maintainer and the consumer recommend, and Z24 and Z25 stand, with `reply-28`, which
 hands over `eeab6fe`, and round 29, `query-29`, which checks it and finds three gaps and four
-smaller points, closed before the push on the owner's word (C30 to C36).
+smaller points, closed before the push on the owner's word (C30 to C36), with `reply-29`, which
+hands over `86b8fe9`, and round 30, `query-30`, which checks it and finds nothing that holds the
+push, after which `main` is pushed and `ui-repeat.yml` started, and round 31, `query-31`, which
+reports CI red on `86b8fe9` at `check-app.py`'s first profile, settled on the owner's word (C37,
+C38).
 
 | ID | Decision | Status | Round |
 |---|---|---|---|
@@ -134,6 +138,8 @@ smaller points, closed before the push on the owner's word (C30 to C36).
 | C34 | An answer names its status alone, without "the page does not show it": the page's state tells | agreed (owner) | 29 |
 | C35 | Socket.IO's requests that failed or were answered with an error are counted in one item, never listed | agreed (owner) | 29 |
 | C36 | `ui-repeat.yml` reads `runs` as a decimal number and refuses one below 1 | agreed (owner) | 29 |
+| C37 | The base `Profile` adds itself to a run's list of open profiles only where the run keeps one: `check-app.py`, which builds its profiles on it with a `Run` of its own, keeps none, and CI on `86b8fe9` stopped at its first profile | agreed (owner) | 31 |
+| C38 | `check-app.py` stays as it is: its waits through the base `Profile`'s methods name what did not come, while its own three waits and its `check()` do not change, and no server's side follows its lines | agreed (owner) | 31 |
 
 ## 3. What IRIS 2.4.29 does
 
@@ -531,7 +537,9 @@ follow on lines of their own. T17,
 `[same]`, refuses the Overview's script at each run, so that the Overview's wait runs out, and
 checks its line and that the server's side reads. `.github/workflows/ui-repeat.yml` runs the
 test again and again by hand on the published image, with `--old` on `2.4.29-2`, until a run
-fails or the runs asked for pass.
+fails or the runs asked for pass. The base `Profile` keeps the list of open profiles only on a run
+that has one (C37); in `check-app.py`, whose profiles it builds, the waits through its methods
+name what did not come, without the server's side (C38).
 
 ### 9.3 `check-app.py <image> --old <image>`
 

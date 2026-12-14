@@ -398,7 +398,10 @@ class Profile:
     def __init__(self, run, name):
         self.run, self.name = run, name
         self._launch()
-        run.profiles.append(self)
+        # The profiles open, for the line of an action that runs out; check-app.py, which builds
+        # its profiles on this class, keeps no such list.
+        if hasattr(run, "profiles"):
+            run.profiles.append(self)
         self.login()
 
     def _launch(self):
@@ -621,7 +624,7 @@ class Profile:
 
     def close(self):
         self.ctx.close()
-        if self in self.run.profiles:
+        if self in getattr(self.run, "profiles", ()):
             self.run.profiles.remove(self)
 
 
