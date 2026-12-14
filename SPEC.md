@@ -55,7 +55,9 @@ the README's scale result waiting for the rest of step 5, and reports T15 of `ch
 failing once in CI on `7a0b541`, with `reply-27`, which finds that failure not reproduced in ten
 local runs and puts a change of `check-ui.py` to the consumer at the owner's request for its view,
 and round 28, `query-28`, which gives that view (C27 to C29), after which the owner settles W6 and
-W7 as the maintainer and the consumer recommend, and Z24 and Z25 stand.
+W7 as the maintainer and the consumer recommend, and Z24 and Z25 stand, with `reply-28`, which
+hands over `eeab6fe`, and round 29, `query-29`, which checks it and finds three gaps and four
+smaller points, closed before the push on the owner's word (C30 to C36).
 
 | ID | Decision | Status | Round |
 |---|---|---|---|
@@ -125,6 +127,13 @@ W7 as the maintainer and the consumer recommend, and Z24 and Z25 stand.
 | C27 | A wait's line tells five outcomes apart: no answer; an error status or a failure; an answer the page does not show, with its scripts' errors; a request never sent, with the page's requests amiss, its scripts' included; a page that gives no answer about its state | agreed | 28 |
 | C28 | The server's side follows a timeout's verdict: the end of the app's log and of nginx's, and the database's sessions, since only they tell the image from the rest | agreed | 28 |
 | C29 | A wait forced to run out at every run checks its line, T17 | agreed | 28 |
+| C30 | A wait whose condition raises fails at once, as before, with a line as a timeout's, its condition's error named; any other error that Playwright ends a check with gives the line of an action (§9.2) | agreed (owner) | 29 |
+| C31 | A wait that follows an action of its own reads the request of its name sent since that action began: the Overview's rows, a note's label, T7's count, T8's label after the reload, T9's created note; the table's draw reads its last request, which alone can be in flight or failed | agreed (owner) | 29 |
+| C32 | A run that an error stops, between checks or in one's setting up, prints the same line, then the server's side | agreed (owner) | 29 |
+| C33 | A response that a failure follows keeps its status: `answered 502 after 0.1 s, then failed: …` | agreed (owner) | 29 |
+| C34 | An answer names its status alone, without "the page does not show it": the page's state tells | agreed (owner) | 29 |
+| C35 | Socket.IO's requests that failed or were answered with an error are counted in one item, never listed | agreed (owner) | 29 |
+| C36 | `ui-repeat.yml` reads `runs` as a decimal number and refuses one below 1 | agreed (owner) | 29 |
 
 ## 3. What IRIS 2.4.29 does
 
@@ -510,13 +519,15 @@ counts the rows from the information line, which both images show; its other che
 T15 read the start log's lines of the module `configuration` alone, where the defaults are
 logged, since the upkeep's lines begin with the same prefix (C25).
 
-After the release, for T15's one failure in CI (W6, W7, C27 to C29): a wait that runs out fails
-its check with one line that names what did not come, then what became of the request it depends
-on (no answer, an error status, a failure, an answer the page does not show, or none sent), where
-the page is and what it shows, its other requests amiss and its scripts' errors, or that the page
-gave no answer about its state; any other action that runs out names what it waited for and each
-open page's requests amiss. The end of the app's log, of nginx's error log and of its access log
-but the static files served, and the database's sessions follow on lines of their own. T17,
+After the release, for T15's one failure in CI (W6, W7, C27 to C36): a wait that runs out, or
+whose condition raises, fails its check with one line that names what did not come, then what
+became of the request it depends on, sent since the action the wait follows (no answer, its status,
+a failure, or none sent), where the page is and what it shows, its other requests amiss and its
+scripts' errors, or that the page gave no answer about its state; any other action that Playwright
+ends, by its time or an error, names what it waited for and each open page's requests amiss,
+Socket.IO's counted apart, and so does a run stopped between checks. The end of the app's log, of
+nginx's error log and of its access log but the static files served, and the database's sessions
+follow on lines of their own. T17,
 `[same]`, refuses the Overview's script at each run, so that the Overview's wait runs out, and
 checks its line and that the server's side reads. `.github/workflows/ui-repeat.yml` runs the
 test again and again by hand on the published image, with `--old` on `2.4.29-2`, until a run

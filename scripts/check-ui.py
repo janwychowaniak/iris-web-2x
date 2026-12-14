@@ -25,15 +25,16 @@ its hashes checked, into a virtual environment, as CI does:
     <dir>/bin/pip install --require-hashes --no-deps -r scripts/check-ui-requirements.txt
     <dir>/bin/python -I scripts/check-ui.py ...
 
-A wait that runs out fails its check with one line that names what did not come, then what
-became of the request it depends on (no answer, an error status, a failure, an answer the page
-does not show, or none sent), where the page is and what it shows, its other requests that
-failed, were answered with an error or have no answer, and the errors its scripts raised; a
-page that gives no answer about its state is named so. Any other action that runs out names
-what it waited for and each open page's requests amiss. The end of the app's log and of
-nginx's, and the database's sessions, follow on lines of their own, since the containers go
-at the end of the run. T17 forces such a wait at each run, the Overview's script refused, and
-checks its line.
+A wait that runs out, or whose condition raises, fails its check with one line that names
+what did not come, then what became of the request it depends on, sent since the action the
+wait follows (no answer, its status, a failure, or none sent), where the page is and what it
+shows, its other requests that failed, were answered with an error or have no answer, and the
+errors its scripts raised; a page that gives no answer about its state is named so. Any other
+action that Playwright ends, by its time or an error, names what it waited for and each open
+page's requests amiss, Socket.IO's counted apart; so does a run stopped between checks. The
+end of the app's log and of nginx's, and the database's sessions, follow on lines of their
+own, since the containers go at the end of the run. T17 forces such a wait at each run, the
+Overview's script refused, and checks its line.
 
 Every secret is generated here, kept in a file only this run reads, masked in the GitHub
 Actions log, and never printed: output that may carry one is redacted first. Containers and
@@ -60,6 +61,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import sync_playwright
 
@@ -143,6 +145,12 @@ class RanOut(Failed):
 
 def seconds(ms):
     return "%d s" % (ms // 1000) if ms % 1000 == 0 else "%.1f s" % (ms / 1000)
+
+
+def raised(e):
+    """A Playwright error's first line without the call Playwright names it by."""
+    line = first_line(e)
+    return line.split(": ", 1)[1] if re.match(r"^\w+\.\w+: ", line) else line
 
 
 def where(url):
@@ -321,7 +329,7 @@ class Traffic:
             doc = self.pages.get(page)
             if doc is not None and r.url.startswith(self.base):
                 rec = {"request": r, "what": "%s %s" % (r.method, urlsplit(r.url).path), "sent": time.time(),
-                       "status": None, "failure": None, "ended": None}
+                       "status": None, "answered": None, "failure": None, "ended": None}
                 doc["requests"].append(rec)
                 if r.is_navigation_request() and r.frame.parent_frame is None:
                     doc["document"] = rec
@@ -329,10 +337,15 @@ class Traffic:
             pass
 
     def _ended(self, page, r, status=None, failure=None):
+        """A response, or a failure, which may follow a response: a script answered with an error
+        status, for one, also fails."""
         try:
             for rec in reversed(self.pages.get(page, {"requests": []})["requests"]):
                 if rec["request"] is r:
-                    rec.update(status=status, failure=failure, ended=time.time())
+                    if status is not None:
+                        rec["status"], rec["answered"] = status, time.time()
+                    if failure is not None:
+                        rec["failure"], rec["ended"] = failure, time.time()
                     break
         except Exception:
             pass
@@ -355,18 +368,28 @@ class Traffic:
 
     @staticmethod
     def told(rec, now):
+        if rec["status"] is not None:
+            return "%s answered %d after %.1f s%s" % (rec["what"], rec["status"], rec["answered"] - rec["sent"],
+                                                       ", then failed: " + rec["failure"] if rec["failure"] else "")
         if rec["failure"]:
             return "%s failed after %.1f s: %s" % (rec["what"], rec["ended"] - rec["sent"], rec["failure"])
-        if rec["status"] is None:
-            return "%s, sent %.1f s before, has no answer" % (rec["what"], now - rec["sent"])
-        return "%s answered %d after %.1f s" % (rec["what"], rec["status"], rec["ended"] - rec["sent"])
+        return "%s, sent %.1f s before, has no answer" % (rec["what"], now - rec["sent"])
 
     def amiss(self, page):
-        """The page's requests that failed, were answered with an error status, or have no answer
-        but Socket.IO's, whose polling waits by design."""
-        return [r for r in self.pages.get(page, {"requests": []})["requests"]
-                if r["failure"] or (r["status"] or 0) >= 400
-                or (r["status"] is None and "/socket.io/" not in r["what"])]
+        """The page's requests that failed, were answered with an error status, or have no answer,
+        but Socket.IO's, which reconnect on their own and are counted apart."""
+        return [r for r in self.pages.get(page, {"requests": []})["requests"] if "/socket.io/" not in r["what"]
+                and (r["failure"] or r["status"] is None or r["status"] >= 400)]
+
+    def told_amiss(self, page, now, skip=None):
+        """The requests amiss as a line tells them: three at most, then how many more; Socket.IO's
+        that failed or were answered with an error counted in one, since one still polling waits by
+        design."""
+        told = [Traffic.told(r, now) for r in self.amiss(page) if r is not skip]
+        told = told[:3] + (["%d more request(s) amiss" % (len(told) - 3)] if len(told) > 3 else [])
+        sockets = sum(1 for r in self.pages.get(page, {"requests": []})["requests"] if "/socket.io/" in r["what"]
+                      and (r["failure"] or (r["status"] or 0) >= 400))
+        return told + (["%d Socket.IO request(s) failed or answered with an error" % sockets] if sockets else [])
 
 
 class Profile:
@@ -403,36 +426,38 @@ class Profile:
 
     # A wait that runs out, and why
 
-    def wait(self, page, what, expression, arg=None, depends=(), timeout=None):
-        """Until the expression holds in the page. When it does not in time, the check fails with
-        one line: what did not come, what became of the request it depends on, the page's state,
-        its other requests amiss and the errors its scripts raised."""
+    def wait(self, page, what, expression, arg=None, depends=(), since=None, timeout=None):
+        """Until the expression holds in the page. When it does not in time, or the expression
+        raises, the check fails with one line: what did not come, what became of the request it
+        depends on, sent since `since`, the time before the action the wait follows, the page's
+        state, its other requests amiss and the errors its scripts raised."""
         timeout = timeout or self.timeout
         try:
             page.wait_for_function(expression, arg=arg, timeout=timeout)
         except PlaywrightTimeout:
-            raise RanOut("%s did not come within %s: %s" % (what, seconds(timeout), self.why(page, depends)))
+            raise RanOut("%s did not come within %s: %s" % (what, seconds(timeout), self.why(page, depends, since)))
+        except PlaywrightError as e:
+            raise RanOut("%s did not come: its condition raised %s; %s" % (what, raised(e),
+                                                                           self.why(page, depends, since)))
 
-    def why(self, page, depends=()):
+    def why(self, page, depends=(), since=None):
         now = time.time()
         doc = self.traffic.pages.get(page, {"requests": [], "errors": []})
-        parts, mine, shown = [], None, False
+        parts, mine, answered = [], None, False
         if depends:
-            matching = [r for r in doc["requests"] if r["what"] in depends]
+            matching = [r for r in doc["requests"] if r["what"] in depends and (since is None or r["sent"] >= since)]
             if matching:
                 mine = matching[-1]
+                parts.append(Traffic.told(mine, now))
                 answered = not mine["failure"] and mine["status"] is not None and mine["status"] < 400
-                parts.append(Traffic.told(mine, now) + (", and the page does not show it" if answered else ""))
-                shown = answered
             else:
                 parts.append(("no %s was sent" % depends[0]) if len(depends) == 1 else
                              "neither %s was sent" % " nor ".join(depends))
         parts.append(self.state(page))
-        others = [Traffic.told(r, now) for r in self.traffic.amiss(page) if r is not mine]
-        parts += others[:3] + (["%d more request(s) amiss" % (len(others) - 3)] if len(others) > 3 else [])
+        parts += self.traffic.told_amiss(page, now, skip=mine)
         if doc["errors"]:
             parts.append("its scripts raised %s" % " | ".join(doc["errors"][:2]))
-        elif shown:
+        elif answered:
             parts.append("its scripts raised no error")
         return "; ".join(parts)
 
@@ -488,9 +513,10 @@ class Profile:
 
     def overview(self, page=None):
         p = page or self.page
+        since = time.time()
         self.goto(p, OVERVIEW)
         self.wait(p, "the Overview's rows", "() => typeof OverviewTable !== 'undefined'"
-                  " && OverviewTable.data().count() > 0", depends=OVERVIEW_DATA)
+                  " && OverviewTable.data().count() > 0", depends=OVERVIEW_DATA, since=since)
         return p
 
     def shown(self, page=None):
@@ -508,6 +534,8 @@ class Profile:
         the server waits before it asks, then until DataTables' processing indicator is gone."""
         p = page or self.page
         p.wait_for_timeout(700)
+        # The table's last request, whatever sent it: this wait runs out only with one in flight or
+        # failed, which is the last.
         self.wait(p, "the table's draw", "() => { const e = document.getElementById('overview_table_processing');"
                   " return !e || getComputedStyle(e).display === 'none'; }", depends=OVERVIEW_DATA)
 
@@ -566,9 +594,11 @@ class Profile:
 
     def open_note(self, note_id):
         p = self.page
+        since = time.time()
         p.locator("#note-%d > a" % note_id).first.click()
         self.wait(p, "note %d's label" % note_id, "n => (document.getElementById('currentNoteIDLabel').textContent"
-                  " || '').startsWith('#' + n + ' ')", arg=note_id, depends=("GET /case/notes/%d" % note_id,))
+                  " || '').startsWith('#' + n + ' ')", arg=note_id, depends=("GET /case/notes/%d" % note_id,),
+                  since=since)
         p.wait_for_timeout(300)
 
     def editor(self):
@@ -610,8 +640,8 @@ class Run:
             fn()
             ok, detail = True, ""
         except Exception as e:  # a check fails on any error, and the run goes on
-            if isinstance(e, PlaywrightTimeout):
-                e = RanOut(self.timed_out(e))
+            if isinstance(e, PlaywrightError):
+                e = RanOut(self.action_line(e))
             ok, detail = False, self.stack.redact(first_line(e))
             if isinstance(e, RanOut):
                 server = self.server_side()
@@ -621,9 +651,10 @@ class Run:
         for line in server:
             print("     | " + line, flush=True)
 
-    def timed_out(self, e):
-        """The line of an action that ran out in Playwright: what it waited for, as its own log says,
-        then each open profile's pages with their requests amiss and their scripts' errors."""
+    def action_line(self, e):
+        """The line of an action Playwright ended, by its time or an error: what it waited for, as
+        its own log says, then each open profile's pages with their requests amiss and their
+        scripts' errors."""
         lines = [l.strip() for l in str(e).strip().splitlines()]
         head = (lines[0] if lines else type(e).__name__).rstrip(".")
         waiting = next((l.lstrip("- ") for l in lines[1:]
@@ -631,11 +662,18 @@ class Run:
         parts, now = [head + (", " + waiting if waiting else "")], time.time()
         for p in self.profiles:
             for page, doc in list(p.traffic.pages.items()):
-                amiss = [Traffic.told(r, now) for r in p.traffic.amiss(page)]
-                amiss = amiss[:3] + (["%d more request(s) amiss" % (len(amiss) - 3)] if len(amiss) > 3 else [])
+                told = p.traffic.told_amiss(page, now)
                 errors = ["its scripts raised %s" % " | ".join(doc["errors"][:2])] if doc["errors"] else []
-                parts.append("profile %s on %s: %s" % (p.name, where(page.url), "; ".join(amiss + errors) or "nothing amiss"))
+                parts.append("profile %s on %s: %s" % (p.name, where(page.url), "; ".join(told + errors) or "nothing amiss"))
         return "; ".join(parts)
+
+    def stopped(self, e):
+        """The lines of a run an error stopped, between checks or in one's setting up: one line as a
+        check's, then the server's side when Playwright or a wait ended it."""
+        if isinstance(e, PlaywrightError):
+            e = RanOut(self.action_line(e))
+        lines = ["FAIL the run stopped: %s" % self.stack.redact(str(e)).strip()]
+        return lines + (["     | " + l for l in self.server_side()] if isinstance(e, RanOut) else [])
 
     def server_side(self):
         """What the server held when a wait ran out, as lines of their own: the end of the app's log
@@ -841,9 +879,10 @@ class Run:
         p.keyboard.press("Escape")
         p.locator("#caseViewModal").wait_for(state="hidden")
         a.overview()
+        since = time.time()
         p.get_by_text("Show closed cases").first.click()
         a.wait(p, "the count of all %d cases" % (open_rows + CLOSED), "n => OverviewTable.page.info().recordsDisplay"
-               " === n", arg=open_rows + CLOSED, depends=OVERVIEW_DATA)
+               " === n", arg=open_rows + CLOSED, depends=OVERVIEW_DATA, since=since)
         expect(p.locator("#overviewTableTitle").inner_text().strip() == "All cases",
                "the switch did not show all cases")
         expect(not p.locator(".buttons-csv, .buttons-copy, .buttons-html5").count()
@@ -874,10 +913,11 @@ class Run:
         expect(not a.editor(), "the round button did not hide the editor")
         a.open_note(self.note2)
         expect(not a.editor(), "another note opens with its editor")
+        since = time.time()
         a.page.reload()
         a.wait(a.page, "note %d's label after the reload" % self.note2, "n => (document.getElementById("
                "'currentNoteIDLabel').textContent || '').startsWith('#' + n + ' ')", arg=self.note2,
-               depends=("GET /case/notes/%d" % self.note2,))
+               depends=("GET /case/notes/%d" % self.note2,), since=since)
         a.page.wait_for_timeout(300)
         expect(not a.editor(), "after a reload the note opens with its editor")
         a.logout()
@@ -897,11 +937,12 @@ class Run:
         p = a.notes(self.note1)
         a.plain_layout()
         a.round_button()
+        since = time.time()
         p.locator("#directory-%d > a" % self.directory).first.click(button="right")
         p.locator(".dropdown-menu.show").get_by_text("Add note", exact=True).first.click()
         a.wait(p, "the created note's label", "n => { const t = document.getElementById('currentNoteIDLabel')"
                ".textContent || ''; return t.startsWith('#') && !t.startsWith('#' + n + ' '); }",
-               arg=self.note1, depends=("POST /case/notes/add",))
+               arg=self.note1, depends=("POST /case/notes/add",), since=since)
         p.wait_for_timeout(500)
         expect(a.editor(), "the created note opens with its editor hidden")
         a.open_note(self.note2)
@@ -1105,11 +1146,7 @@ def main():
             run = Run(args, pw, work)
             return run.main()
     except Exception as e:
-        text = run.stack.redact(str(e)) if run else str(e)
-        print("FAIL the run stopped: %s" % text.strip())
-        if run and isinstance(e, (PlaywrightTimeout, RanOut)):
-            for line in run.server_side():
-                print("     | " + line)
+        print("\n".join(run.stopped(e)) if run else "FAIL the run stopped: %s" % str(e).strip())
         return 1
     finally:
         if run:

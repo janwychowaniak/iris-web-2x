@@ -33,13 +33,15 @@ jobs:
           "$RUNNER_TEMP/ui/bin/pip" install --quiet --require-hashes --no-deps -r scripts/check-ui-requirements.txt
       - name: The browser test, again and again
         run: |
-          case "$RUNS" in ''|*[!0-9]*|0) echo "::error::runs must be a whole number above 0"; exit 1;; esac
+          # A decimal number above 0, however it is written: 00 is 0, 08 is 8.
+          case "$RUNS" in ''|*[!0-9]*) total=0 ;; *) total=$((10#$RUNS)) ;; esac
+          if [ "$total" -lt 1 ]; then echo "::error::runs must be a whole number above 0, not '$RUNS'"; exit 1; fi
           image=${ASKED:-$IMAGE:$(cat VERSION)}
-          for i in $(seq 1 "$RUNS"); do
-            echo "-- run $i of $RUNS on $image"
+          for i in $(seq 1 "$total"); do
+            echo "-- run $i of $total on $image"
             if ! "$RUNNER_TEMP/ui/bin/python" -I scripts/check-ui.py "$image" --old "$PREVIOUS"; then
-              echo "::error::run $i of $RUNS failed; its lines are above"
+              echo "::error::run $i of $total failed; its lines are above"
               exit 1
             fi
           done
-          echo "$RUNS run(s) passed"
+          echo "$total run(s) passed"
