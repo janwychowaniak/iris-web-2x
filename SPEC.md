@@ -61,7 +61,8 @@ smaller points, closed before the push on the owner's word (C30 to C36), with `r
 hands over `86b8fe9`, and round 30, `query-30`, which checks it and finds nothing that holds the
 push, after which `main` is pushed and `ui-repeat.yml` started, and round 31, `query-31`, which
 reports CI red on `86b8fe9` at `check-app.py`'s first profile, settled on the owner's word (C37,
-C38).
+C38), with `reply-31`, which reports CI green on `1e30551` and `ui-repeat.yml`'s 30 runs on
+`86b8fe9` passed.
 
 | ID | Decision | Status | Round |
 |---|---|---|---|
